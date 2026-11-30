@@ -16,7 +16,12 @@ mw-fab-link.start-chat .fab.mat-mdc-button {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
+  --mdc-filled-button-container-color: #8ab4f8 !important;
+  --mdc-filled-button-label-text-color: #000 !important;
+  background-color: #8ab4f8 !important;
+  color: #000 !important;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.1) !important;
+  transition: filter 0.15s ease, box-shadow 0.15s ease !important;
 }
 
 mw-fab-link.start-chat .fab-icon-label-container {
@@ -30,6 +35,7 @@ mw-fab-link.start-chat .fab-icon svg {
   width: 20px !important;
   height: 20px !important;
   display: block !important;
+  color: #000 !important;
 }
 
 mw-fab-link.start-chat .fab-label {
@@ -37,7 +43,64 @@ mw-fab-link.start-chat .fab-label {
 }
 
 /* Hide in header when navigating away from conversations (e.g. Settings) */
-mw-g-ui-container:not(:has(.main-container)) mw-branded-header mw-fab-link.start-chat {
+mw-g-ui-container:not(:has(.main-container)) mw-branded-header mw-fab-link.start-chat,
+mw-g-ui-container:not(:has(.main-container)) mw-branded-header #bettermessages-back-btn {
+  display: none !important;
+}
+
+/* Compact icon-only Back button in the top header, just left of Start Chat */
+#bettermessages-back-btn {
+  width: 34px !important;
+  min-width: 34px !important;
+  height: 34px !important;
+  min-height: 34px !important;
+  margin: 0 6px 0 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 50% !important;
+  flex-shrink: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  background-color: #8ab4f8 !important;
+  color: #000 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.1) !important;
+  transition: filter 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+mw-fab-link.start-chat .fab.link:hover,
+mw-fab-link.start-chat .fab.mat-mdc-button:hover,
+#bettermessages-back-btn:hover {
+  filter: brightness(0.93) !important;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2), 0 1px 3px rgba(0, 0, 0, 0.12) !important;
+}
+
+#bettermessages-back-btn[hidden] {
+  display: none !important;
+}
+
+#bettermessages-back-btn svg {
+  width: 20px !important;
+  height: 20px !important;
+  display: block !important;
+  color: #000 !important;
+  fill: #000 !important;
+}
+
+/* Hide the original conversation header back button while the top-header back button is active */
+&.bettermessages-has-header-back mw-conversation-header [data-e2e-header-back-button],
+&.bettermessages-has-header-back mw-conversation-header [data-e2e-back-button],
+&.bettermessages-has-header-back mw-conversation-header a[href$="/conversations"],
+&.bettermessages-has-header-back mw-conversation-header .back-button,
+&.bettermessages-has-header-back mw-conversation-header a[aria-label*="Back" i],
+&.bettermessages-has-header-back mw-conversation-header button[aria-label*="Back" i],
+&.bettermessages-has-header-back mws-header [data-e2e-header-back-button],
+&.bettermessages-has-header-back mws-header [data-e2e-back-button],
+&.bettermessages-has-header-back mws-header a[href$="/conversations"],
+&.bettermessages-has-header-back mws-header .back-button,
+&.bettermessages-has-header-back mws-header a[aria-label*="Back" i],
+&.bettermessages-has-header-back mws-header button[aria-label*="Back" i] {
   display: none !important;
 }
 

@@ -25,6 +25,26 @@ const TRASH_SVG = `
   <path d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z"/>
 </svg>`;
 
+const BACK_ARROW_SVG = `
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" width="20" height="20" fill="currentColor">
+  <path d="m313-440 224 224-57 56-320-320 320-320 57 56-224 224h487v80H313Z"/>
+</svg>`;
+
+const BACK_BUTTON_SELECTOR = [
+  'mw-conversation-header [data-e2e-header-back-button]',
+  'mw-conversation-header [data-e2e-back-button]',
+  'mw-conversation-header a[href$="/conversations"]',
+  'mw-conversation-header .back-button',
+  'mw-conversation-header a[aria-label*="Back" i]',
+  'mw-conversation-header button[aria-label*="Back" i]',
+  'mws-header [data-e2e-header-back-button]',
+  'mws-header [data-e2e-back-button]',
+  'mws-header a[href$="/conversations"]',
+  'mws-header .back-button',
+  'mws-header a[aria-label*="Back" i]',
+  'mws-header button[aria-label*="Back" i]',
+].join(', ');
+
 let pendingRestore = null;
 let restoreTimer = null;
 try {
@@ -178,6 +198,68 @@ function relocateStartChatButton() {
     });
     qrHeader.insertBefore(navStartBtn, navMenu);
   }
+}
+
+function clearRememberedConversation() {
+  pendingRestore = null;
+  if (restoreTimer) {
+    clearTimeout(restoreTimer);
+    restoreTimer = null;
+  }
+  try {
+    localStorage.removeItem(LAST_CONV_STORAGE_KEY);
+  } catch (_) {}
+}
+
+function findOriginalBackButton() {
+  return document.querySelector(BACK_BUTTON_SELECTOR);
+}
+
+function isInConversationView() {
+  if (!document.querySelector('.main-container:not(.main-page)')) return false;
+  const match = location.pathname.match(/\/conversations\/([^/?#]+)$/);
+  if (match && !['archived', 'spam'].includes(match[1])) return true;
+  return Boolean(findOriginalBackButton());
+}
+
+function syncHeaderBackButton() {
+  const rightAligned = document.querySelector('mw-branded-header .right-aligned');
+  if (!rightAligned) {
+    document.documentElement.classList.remove('bettermessages-has-header-back');
+    return;
+  }
+
+  let backBtn = document.getElementById('bettermessages-back-btn');
+  if (!backBtn) {
+    backBtn = document.createElement('button');
+    backBtn.type = 'button';
+    backBtn.id = 'bettermessages-back-btn';
+    backBtn.title = 'Back to conversations';
+    backBtn.setAttribute('aria-label', 'Back to conversations');
+    backBtn.innerHTML = BACK_ARROW_SVG;
+    backBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      clearRememberedConversation();
+      const origBack = findOriginalBackButton();
+      if (origBack) {
+        origBack.click();
+      } else {
+        history.back();
+      }
+    });
+  }
+
+  const anchor =
+    rightAligned.querySelector('mw-fab-link.start-chat') ||
+    rightAligned.querySelector('mw-accountswitcher');
+  if (anchor && (backBtn.parentElement !== rightAligned || backBtn.nextElementSibling !== anchor)) {
+    rightAligned.insertBefore(backBtn, anchor);
+  }
+
+  const show = isInConversationView();
+  backBtn.hidden = !show;
+  document.documentElement.classList.toggle('bettermessages-has-header-back', show);
 }
 
 // Shorten URLs to scheme + hostname, with "..." if anything follows (path, query, hash)
@@ -399,19 +481,8 @@ document.addEventListener(
 
     // If the user explicitly clicks the Back button in the conversation header to return
     // to the index list, clear the remembered conversation until they open another one
-    if (
-      target.closest(
-        'mw-conversation-header a[href$="/conversations"], mw-conversation-header [data-e2e-header-back-button], mws-header a[href$="/conversations"]'
-      )
-    ) {
-      pendingRestore = null;
-      if (restoreTimer) {
-        clearTimeout(restoreTimer);
-        restoreTimer = null;
-      }
-      try {
-        localStorage.removeItem(LAST_CONV_STORAGE_KEY);
-      } catch (_) {}
+    if (target.closest(BACK_BUTTON_SELECTOR)) {
+      clearRememberedConversation();
       return;
     }
 
@@ -657,6 +728,7 @@ function checkTryingToReachPhone() {
 function handleDomMutations() {
   trackAndRestoreConversation();
   relocateStartChatButton();
+  syncHeaderBackButton();
   syncConversationRailTooltips();
   expandMessageActionMenus();
   watchForVerificationCodes();
