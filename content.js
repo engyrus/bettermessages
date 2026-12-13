@@ -628,7 +628,39 @@ function watchForVerificationCodes() {
   });
 }
 
+let pairingDetectTimer = null;
+let pairingNotified = false;
+
+function isPairingScreen() {
+  if (document.querySelector('.main-container, mws-conversations-list, mw-main-nav')) {
+    return false;
+  }
+  if (/\/(authentication|welcome)(\/|$)/i.test(location.pathname)) {
+    return true;
+  }
+  return Boolean(document.querySelector('mw-qr-code, mws-qr-code, [data-e2e-qr-code]'));
+}
+
+function checkPairingRequired() {
+  if (pairingNotified) return;
+  if (isPairingScreen()) {
+    if (!pairingDetectTimer) {
+      pairingDetectTimer = setTimeout(() => {
+        pairingDetectTimer = null;
+        if (!pairingNotified && isPairingScreen()) {
+          pairingNotified = true;
+          window.postMessage({ source: 'bettermessages', type: 'pairing-required' }, '*');
+        }
+      }, 1500);
+    }
+  } else if (pairingDetectTimer) {
+    clearTimeout(pairingDetectTimer);
+    pairingDetectTimer = null;
+  }
+}
+
 function handleDomMutations() {
+  checkPairingRequired();
   trackAndRestoreConversation();
   relocateStartChatButton();
   syncHeaderBackButton();
