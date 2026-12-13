@@ -659,6 +659,38 @@ function checkPairingRequired() {
   }
 }
 
+function getMenuItemLabel(item) {
+  const labelEl = item.querySelector('.mdc-list-item__primary-text, .mat-mdc-menu-item-text');
+  if (labelEl) return (labelEl.textContent || '').trim();
+  const clone = item.cloneNode(true);
+  clone.querySelectorAll('mat-icon, mws-icon, svg').forEach((el) => el.remove());
+  return (clone.textContent || '').trim();
+}
+
+function hideUnpairMenuItem() {
+  const containers = document.querySelectorAll(
+    '.cdk-overlay-pane, [role="menu"], mat-nav-list, mat-action-list, mat-sidenav, mw-main-nav-menu'
+  );
+  containers.forEach((container) => {
+    const items = container.querySelectorAll(
+      'button, a, li, [role="menuitem"], mat-list-item, [mat-menu-item], [mat-list-item]'
+    );
+    items.forEach((item) => {
+      if (item.closest('mws-conversation-list-item, mws-message-wrapper')) return;
+      const label = getMenuItemLabel(item);
+      const aria = (item.getAttribute('aria-label') || '').trim();
+      if (
+        item.hasAttribute('data-e2e-unpair') ||
+        item.hasAttribute('data-e2e-menu-unpair') ||
+        /^unpair\b/i.test(label) ||
+        /^unpair\b/i.test(aria)
+      ) {
+        item.style.display = 'none';
+      }
+    });
+  });
+}
+
 function handleDomMutations() {
   checkPairingRequired();
   trackAndRestoreConversation();
@@ -667,6 +699,7 @@ function handleDomMutations() {
   syncConversationRailTooltips();
   expandMessageActionMenus();
   watchForVerificationCodes();
+  hideUnpairMenuItem();
 }
 
 const observer = new MutationObserver(handleDomMutations);
