@@ -13,17 +13,17 @@ into the browser's native side panel. It also improves the Google Messages for W
 - **Tightened user interface**: Reclaims wasted space so you have more room for your messages, moves the Start Chat and Back buttons into the top header, and makes all message actions require just one click.
 - **Full-resolution images**: Image thumbnails open full-size in a new browser tab (press **`Esc`** to close) rather than being stuck inside the sidebar.
 - **Auto-copy verification codes**: When a new message arrives containing a verification code, the code is copied to your clipboard automatically. The clipboard is cleared after 15 seconds if the code is still on it.
+- **Automatic pairing handoff**: If Google Messages needs you to sign in or pair your phone, BetterMessages automatically opens a regular browser tab for pairing and closes it once you're connected, reloading the sidebar seamlessly.
 
 ---
 
 ## Installation (Unpacked Extension)
 
-0. Make sure you're logged in to Google Messages for Web with the account you want to use, then close the tab where Google Messages for Web is opened.
 1. Clone or download this repository.
 2. Open your Chromium browser and navigate to `chrome://extensions`.
 3. Enable **Developer mode** in the top-right corner.
 4. Click **Load unpacked** and select this repository folder.
-5. Click the **BetterMessages** icon in the toolbar (or press **`Alt+Shift+M`**, or whatever that is on a Mac) to activate the sidebar.
+5. Click the **BetterMessages** icon in the toolbar (or press **`Alt+Shift+M`**, or whatever that is on a Mac) to activate the sidebar. If you aren't already paired with Google Messages for Web, BetterMessages will open a tab for you to sign in and pair your phone, then close it automatically once connected.
 
 BetterMessages will eventually appear in the Chrome Web Store once it's had a shakeout cruise.
 
