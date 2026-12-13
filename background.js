@@ -32,4 +32,3 @@ chrome.runtime.onMessage.addListener((msg) => {
 
 chrome.runtime.onInstalled.addListener(clearCachedFramingHeaders);
 chrome.runtime.onStartup.addListener(clearCachedFramingHeaders);
-clearCachedFramingHeaders();
