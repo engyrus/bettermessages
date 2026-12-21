@@ -691,12 +691,281 @@ function hideUnpairMenuItem() {
   });
 }
 
+// ==========================================================================
+// Filter Unpinned Conversations ("Active" = unread or active in last 24h vs "All")
+// ==========================================================================
+
+const CONV_FILTER_STORAGE_KEY = 'bettermessages_conv_filter';
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+let convFilterMode = 'active';
+try {
+  const saved = localStorage.getItem(CONV_FILTER_STORAGE_KEY);
+  if (saved === 'all' || saved === 'active') {
+    convFilterMode = saved;
+  } else if (saved === 'recent') {
+    convFilterMode = 'active';
+  }
+} catch (_) {}
+
+function isConversationPinned(itemEl) {
+  if (
+    itemEl.classList.contains('pinned') ||
+    (itemEl.hasAttribute('data-e2e-is-pinned') &&
+      itemEl.getAttribute('data-e2e-is-pinned') !== 'false')
+  ) {
+    return true;
+  }
+  if (
+    itemEl.querySelector(
+      '.pinned, .pinned-icon, .pin-icon, [data-e2e-pinned-icon], [data-e2e-is-pinned="true"], [data-e2e-conversation-pinned="true"], [aria-label*="pinned" i], [title*="pinned" i]'
+    )
+  ) {
+    return true;
+  }
+  const icons = itemEl.querySelectorAll('mws-icon, mat-icon');
+  for (const icon of icons) {
+    if (icon.closest('mws-conversation-snippet, .snippet-text')) continue;
+    const text = (icon.textContent || '').trim().toLowerCase();
+    const attrs = [
+      icon.getAttribute('icon'),
+      icon.getAttribute('svgicon'),
+      icon.getAttribute('data-e2e-icon'),
+      icon.getAttribute('aria-label'),
+      icon.getAttribute('title'),
+      icon.className,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    if (text === 'push_pin' || text === 'keep' || /\bpin(ned)?\b|push_pin/.test(attrs)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function extractTimestampMsFromValue(val) {
+  if (val instanceof Date) {
+    const ms = val.getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    if (val > 1e12 && val < 1e14) return val; // milliseconds
+    if (val > 1e15 && val < 1e17) return Math.floor(val / 1000); // microseconds
+    if (val > 1e9 && val < 1e11) return val * 1000; // seconds
+  }
+  if (typeof val === 'string' && /^\d{10,16}$/.test(val.trim())) {
+    return extractTimestampMsFromValue(Number(val.trim()));
+  }
+  if (val && typeof val === 'object') {
+    if (typeof val.toNumber === 'function') {
+      return extractTimestampMsFromValue(val.toNumber());
+    }
+    if (typeof val.getTime === 'function') {
+      return extractTimestampMsFromValue(val.getTime());
+    }
+  }
+  return null;
+}
+
+function getConversationTimestampMs(itemEl) {
+  const tsEl = itemEl.querySelector(
+    'mws-relative-timestamp, [data-e2e-conversation-timestamp], .timestamp'
+  );
+  if (!tsEl) return null;
+
+  const datetime =
+    tsEl.getAttribute('datetime') || tsEl.querySelector('time')?.getAttribute('datetime');
+  if (datetime) {
+    const parsed = Date.parse(datetime);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+
+  // Inspect mws-relative-timestamp's Angular component for an exact epoch/Date value
+  const ctx = tsEl.__ngContext__;
+  if (ctx) {
+    const lView = Array.isArray(ctx) ? ctx : ctx.lView;
+    const candidates = [];
+    if (ctx.component && typeof ctx.component === 'object') candidates.push(ctx.component);
+    if (Array.isArray(lView)) {
+      for (let i = 0; i < lView.length; i++) {
+        const entry = lView[i];
+        if (entry && typeof entry === 'object' && !(entry instanceof Node)) {
+          candidates.push(entry);
+        }
+      }
+    }
+    for (const obj of candidates) {
+      const direct = extractTimestampMsFromValue(obj);
+      if (direct !== null) return direct;
+      for (const key of Object.keys(obj)) {
+        const ms = extractTimestampMsFromValue(obj[key]);
+        if (ms !== null) return ms;
+      }
+    }
+  }
+
+  return null;
+}
+
+function isConversationActiveWithinLastDay(itemEl) {
+  const tsMs = getConversationTimestampMs(itemEl);
+  if (tsMs !== null) {
+    return Date.now() - tsMs <= ONE_DAY_MS;
+  }
+
+  // Fallback: parse the rendered relative timestamp text
+  const tsEl = itemEl.querySelector(
+    'mws-relative-timestamp, [data-e2e-conversation-timestamp], .timestamp'
+  );
+  const text = (tsEl?.textContent || '').replace(/\s+/g, ' ').trim();
+  if (!text) return true; // Don't hide if timestamp hasn't rendered yet
+
+  if (/^(just\s+)?now$/i.test(text)) return true;
+  if (/^<\s*1\s*(m|min|mins|minute|minutes)$/i.test(text)) return true;
+  if (/^\d+\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)(\s+ago)?$/i.test(text)) {
+    return true;
+  }
+  // Time of day (e.g. "10:45 AM", "2:05 PM", "14:30") means today
+  if (/^\d{1,2}:\d{2}(\s*[AP]M)?$/i.test(text)) return true;
+
+  return false;
+}
+
+function isConversationUnread(itemEl) {
+  const link = itemEl.querySelector('a.list-item');
+  return Boolean(
+    link?.classList.contains('unread') ||
+      link?.getAttribute('data-e2e-is-unread') === 'true' ||
+      itemEl.querySelector('[data-e2e-is-unread="true"], .unread')
+  );
+}
+
+function getOrCreateConvFilterBar() {
+  let bar = document.getElementById('bettermessages-conv-filter-bar');
+  if (bar) {
+    const select = bar.querySelector('#bettermessages-conv-filter');
+    if (select && select.value !== convFilterMode) {
+      select.value = convFilterMode;
+    }
+    return bar;
+  }
+
+  bar = document.createElement('div');
+  bar.id = 'bettermessages-conv-filter-bar';
+
+  const select = document.createElement('select');
+  select.id = 'bettermessages-conv-filter';
+  select.setAttribute('aria-label', 'Filter unpinned conversations');
+  select.title = 'Filter unpinned conversations';
+
+  const allOpt = document.createElement('option');
+  allOpt.value = 'all';
+  allOpt.textContent = 'All';
+
+  const activeOpt = document.createElement('option');
+  activeOpt.value = 'active';
+  activeOpt.textContent = 'Active';
+
+  select.appendChild(allOpt);
+  select.appendChild(activeOpt);
+  select.value = convFilterMode;
+
+  select.addEventListener('change', () => {
+    convFilterMode = select.value === 'all' ? 'all' : 'active';
+    try {
+      localStorage.setItem(CONV_FILTER_STORAGE_KEY, convFilterMode);
+    } catch (_) {}
+    syncConversationFilter();
+  });
+
+  bar.appendChild(select);
+  return bar;
+}
+
+function getOrCreatePinnedHeaderBar() {
+  let bar = document.getElementById('bettermessages-pinned-header-bar');
+  if (bar) return bar;
+
+  bar = document.createElement('div');
+  bar.id = 'bettermessages-pinned-header-bar';
+
+  const label = document.createElement('span');
+  label.id = 'bettermessages-pinned-label';
+  label.textContent = 'Pinned';
+
+  bar.appendChild(label);
+  return bar;
+}
+
+function syncConversationFilter() {
+  const items = Array.from(document.querySelectorAll('mws-conversation-list-item'));
+  if (items.length === 0) return;
+
+  // Never hide conversations in Archived or Spam views
+  if (/\/(archived|spam)(\/|$)/i.test(location.pathname)) {
+    const existingPinnedBar = document.getElementById('bettermessages-pinned-header-bar');
+    if (existingPinnedBar) existingPinnedBar.remove();
+    const existingBar = document.getElementById('bettermessages-conv-filter-bar');
+    if (existingBar) existingBar.remove();
+    items.forEach((item) => item.classList.remove('bettermessages-conv-hidden'));
+    return;
+  }
+
+  const listParent = items[0].parentElement;
+  if (!listParent) return;
+
+  let firstPinned = null;
+  let firstUnpinned = null;
+  for (const item of items) {
+    const pinned = isConversationPinned(item);
+    if (pinned && !firstPinned) {
+      firstPinned = item;
+    } else if (!pinned && !firstUnpinned) {
+      firstUnpinned = item;
+    }
+
+    const isSelected = Boolean(
+      item.querySelector('a.list-item.selected, a.list-item[aria-selected="true"]')
+    );
+    const shouldHide =
+      convFilterMode === 'active' &&
+      !pinned &&
+      !isSelected &&
+      !isConversationUnread(item) &&
+      !isConversationActiveWithinLastDay(item);
+
+    item.classList.toggle('bettermessages-conv-hidden', shouldHide);
+  }
+
+  if (firstPinned) {
+    const pinnedBar = getOrCreatePinnedHeaderBar();
+    if (pinnedBar.parentElement !== listParent || pinnedBar.nextElementSibling !== firstPinned) {
+      listParent.insertBefore(pinnedBar, firstPinned);
+    }
+  } else {
+    const existingPinnedBar = document.getElementById('bettermessages-pinned-header-bar');
+    if (existingPinnedBar) existingPinnedBar.remove();
+  }
+
+  const bar = getOrCreateConvFilterBar();
+  if (firstUnpinned) {
+    if (bar.parentElement !== listParent || bar.nextElementSibling !== firstUnpinned) {
+      listParent.insertBefore(bar, firstUnpinned);
+    }
+  } else if (bar.parentElement !== listParent || listParent.lastElementChild !== bar) {
+    listParent.appendChild(bar);
+  }
+}
+
 function handleDomMutations() {
   checkPairingRequired();
   trackAndRestoreConversation();
   relocateStartChatButton();
   syncHeaderBackButton();
   syncConversationRailTooltips();
+  syncConversationFilter();
   expandMessageActionMenus();
   watchForVerificationCodes();
   hideUnpairMenuItem();

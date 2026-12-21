@@ -9,6 +9,7 @@ into the browser's native side panel. It also improves the Google Messages for W
 
 - **Native browser side panel**: Opens Google Messages for Web in the browser's side panel via the toolbar icon or **`Alt+Shift+M`** without affecting regular Google Messages tabs.
 - **Pinned avatar rail**: Keeps an independently scrollable vertical avatar rail on the left side of active conversations so you can switch chats without returning to the main conversation list. Tooltips show the name or number and last message for each conversation.
+- **Active conversation filter**: Separates **Pinned** conversations from unpinned ones with a compact **Active / All** dropdown that hides unpinned conversations unless they have unread messages or activity within the last 24 hours.
 - **Remember last active conversation**: Remembers which conversation you had open when closing the sidebar or browser and automatically reopens it the next time.
 - **Tightened user interface**: Reclaims wasted space so you have more room for your messages, moves the Start Chat and Back buttons into the top header, and makes all message actions require just one click.
 - **Full-resolution images**: Image thumbnails open full-size in a new browser tab (press **`Esc`** to close) rather than being stuck inside the sidebar.
