@@ -11,6 +11,7 @@ if (isInBetterMessages) {
     singleInstance: false,
     returnToLastConversation: true,
     copySecurityCodes: true,
+    activeWindow: 'yesterday',
   };
 
   function pushSettingsToMain(raw) {

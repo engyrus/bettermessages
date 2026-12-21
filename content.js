@@ -712,7 +712,16 @@ const DEFAULT_BM_SETTINGS = {
   singleInstance: false,
   returnToLastConversation: true,
   copySecurityCodes: true,
+  activeWindow: 'yesterday',
 };
+
+const ACTIVE_WINDOW_OPTIONS = [
+  { value: 'today', label: 'Today' },
+  { value: 'yesterday', label: 'Since yesterday' },
+  { value: 'last_workday', label: 'Since last workday' },
+  { value: 'last_3_days', label: 'Last 3 days' },
+  { value: 'last_7_days', label: 'Last 7 days' },
+];
 
 let bmSettings = { ...DEFAULT_BM_SETTINGS };
 try {
@@ -729,10 +738,11 @@ function saveSettingsCache() {
 }
 
 function updateBetterMessagesSetting(key, value) {
-  bmSettings = { ...bmSettings, [key]: Boolean(value) };
+  const normalized = typeof DEFAULT_BM_SETTINGS[key] === 'boolean' ? Boolean(value) : value;
+  bmSettings = { ...bmSettings, [key]: normalized };
   saveSettingsCache();
   window.postMessage(
-    { source: 'bettermessages', type: 'update-settings', patch: { [key]: Boolean(value) } },
+    { source: 'bettermessages', type: 'update-settings', patch: { [key]: normalized } },
     '*'
   );
   syncSettingsToggleStates();
@@ -763,34 +773,53 @@ function isPhoneOnlyConversation(itemEl) {
 
 const BM_SETTING_ITEMS = [
   {
-    key: 'hidePhoneOnly',
-    label: 'Hide phone-only chats',
-    subtitle: '',
-  },
-  {
-    key: 'singleInstance',
-    label: 'Allow only one instance of BetterMessages',
-    subtitle: "Bring window where it's open to the front instead",
-  },
-  {
+    type: 'toggle',
     key: 'returnToLastConversation',
     label: 'Return to last conversation when opening',
     subtitle: '',
   },
   {
-    key: 'copySecurityCodes',
-    label: 'Copy security codes',
+    type: 'toggle',
+    key: 'hidePhoneOnly',
+    label: 'Hide phone-only chats',
     subtitle: '',
+  },
+  {
+    type: 'select',
+    key: 'activeWindow',
+    label: 'Active filter range',
+    subtitle: 'How far back the Active filter shows unpinned chats',
+    options: ACTIVE_WINDOW_OPTIONS,
+  },
+  {
+    type: 'toggle',
+    key: 'copySecurityCodes',
+    label: 'Auto-copy security codes',
+    subtitle: 'Codes self-destruct in 15 seconds',
+  },
+  {
+    type: 'toggle',
+    key: 'singleInstance',
+    label: 'Allow only one instance of BetterMessages',
+    subtitle: "Bring window where it's open to the front instead",
   },
 ];
 
 function syncSettingsToggleStates() {
   const section = document.getElementById('bettermessages-settings-section');
   if (!section) return;
-  BM_SETTING_ITEMS.forEach(({ key }) => {
-    const input = section.querySelector(`input[data-bm-setting="${key}"]`);
-    if (input && input.checked !== Boolean(bmSettings[key])) {
-      input.checked = Boolean(bmSettings[key]);
+  BM_SETTING_ITEMS.forEach(({ type, key }) => {
+    if (type === 'select') {
+      const select = section.querySelector(`select[data-bm-setting="${key}"]`);
+      const targetVal = bmSettings[key] || DEFAULT_BM_SETTINGS[key];
+      if (select && select.value !== targetVal) {
+        select.value = targetVal;
+      }
+    } else {
+      const input = section.querySelector(`input[data-bm-setting="${key}"]`);
+      if (input && input.checked !== Boolean(bmSettings[key])) {
+        input.checked = Boolean(bmSettings[key]);
+      }
     }
   });
 }
@@ -807,9 +836,13 @@ function createBetterMessagesSettingsSection() {
   const list = document.createElement('div');
   list.className = 'bettermessages-settings-list';
 
-  BM_SETTING_ITEMS.forEach(({ key, label, subtitle }) => {
-    const row = document.createElement('label');
-    row.className = 'bettermessages-setting-row';
+  BM_SETTING_ITEMS.forEach((item) => {
+    const { type, key, label, subtitle, options } = item;
+    const row = document.createElement(type === 'select' ? 'div' : 'label');
+    row.className =
+      type === 'select'
+        ? 'bettermessages-setting-row bettermessages-setting-select-row'
+        : 'bettermessages-setting-row';
 
     const textCol = document.createElement('div');
     textCol.className = 'bettermessages-setting-text';
@@ -826,25 +859,45 @@ function createBetterMessagesSettingsSection() {
       textCol.appendChild(subEl);
     }
 
-    const switchWrap = document.createElement('span');
-    switchWrap.className = 'bettermessages-switch';
-
-    const input = document.createElement('input');
-    input.type = 'checkbox';
-    input.dataset.bmSetting = key;
-    input.checked = Boolean(bmSettings[key]);
-    input.addEventListener('change', () => {
-      updateBetterMessagesSetting(key, input.checked);
-    });
-
-    const slider = document.createElement('span');
-    slider.className = 'bettermessages-switch-track';
-
-    switchWrap.appendChild(input);
-    switchWrap.appendChild(slider);
-
     row.appendChild(textCol);
-    row.appendChild(switchWrap);
+
+    if (type === 'select') {
+      const select = document.createElement('select');
+      select.className = 'bettermessages-setting-select';
+      select.dataset.bmSetting = key;
+      select.setAttribute('aria-label', label);
+
+      options.forEach((optDef) => {
+        const opt = document.createElement('option');
+        opt.value = optDef.value;
+        opt.textContent = optDef.label;
+        select.appendChild(opt);
+      });
+      select.value = bmSettings[key] || DEFAULT_BM_SETTINGS[key];
+      select.addEventListener('change', () => {
+        updateBetterMessagesSetting(key, select.value);
+      });
+      row.appendChild(select);
+    } else {
+      const switchWrap = document.createElement('span');
+      switchWrap.className = 'bettermessages-switch';
+
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.dataset.bmSetting = key;
+      input.checked = Boolean(bmSettings[key]);
+      input.addEventListener('change', () => {
+        updateBetterMessagesSetting(key, input.checked);
+      });
+
+      const slider = document.createElement('span');
+      slider.className = 'bettermessages-switch-track';
+
+      switchWrap.appendChild(input);
+      switchWrap.appendChild(slider);
+      row.appendChild(switchWrap);
+    }
+
     list.appendChild(row);
   });
 
@@ -1021,10 +1074,87 @@ function getConversationTimestampMs(itemEl) {
   return null;
 }
 
-function isConversationActiveWithinLastDay(itemEl) {
+function startOfLocalDay(now, daysBack) {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysBack).getTime();
+}
+
+function getActiveWindowCutoffMs(mode) {
+  const now = new Date();
+  switch (mode) {
+    case 'today':
+      return startOfLocalDay(now, 0);
+    case 'last_workday': {
+      const dow = now.getDay(); // 0=Sun, 1=Mon, ..., 6=Sat
+      const daysBack = dow === 1 ? 3 : dow === 0 ? 2 : 1;
+      return startOfLocalDay(now, daysBack);
+    }
+    case 'last_3_days':
+      return startOfLocalDay(now, 3);
+    case 'last_7_days':
+      return startOfLocalDay(now, 7);
+    case 'yesterday':
+    default:
+      return startOfLocalDay(now, 1);
+  }
+}
+
+const WEEKDAY_MAP = {
+  sun: 0, sunday: 0,
+  mon: 1, monday: 1,
+  tue: 2, tues: 2, tuesday: 2,
+  wed: 3, wednesday: 3,
+  thu: 4, thur: 4, thurs: 4, thursday: 4,
+  fri: 5, friday: 5,
+  sat: 6, saturday: 6,
+};
+
+function parseRelativeTimestampFallbackMs(text) {
+  const now = new Date();
+  const todayStart = startOfLocalDay(now, 0);
+
+  if (/^(just\s+)?now$/i.test(text)) return now.getTime();
+  if (/^<\s*1\s*(m|min|mins|minute|minutes)$/i.test(text)) return now.getTime();
+  if (/^\d+\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)(\s+ago)?$/i.test(text)) {
+    return now.getTime();
+  }
+  // Time of day (e.g. "10:45 AM", "2:05 PM", "14:30") means today
+  if (/^\d{1,2}:\d{2}(\s*[AP]M)?$/i.test(text)) return todayStart;
+
+  if (/^yesterday$/i.test(text)) {
+    return startOfLocalDay(now, 1);
+  }
+
+  const lower = text.toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(WEEKDAY_MAP, lower)) {
+    const targetDow = WEEKDAY_MAP[lower];
+    const diff = (now.getDay() - targetDow + 7) % 7 || 7;
+    return startOfLocalDay(now, diff);
+  }
+
+  // Month + Day without year (e.g. "Dec 18" or "18 Dec")
+  const withYear = Date.parse(`${text}, ${now.getFullYear()}`);
+  if (Number.isFinite(withYear)) {
+    let d = new Date(withYear);
+    if (d.getTime() > now.getTime() + ONE_DAY_MS) {
+      d = new Date(d.getFullYear() - 1, d.getMonth(), d.getDate());
+    }
+    return startOfLocalDay(d, 0);
+  }
+
+  const parsed = Date.parse(text);
+  if (Number.isFinite(parsed)) {
+    const d = new Date(parsed);
+    return startOfLocalDay(d, 0);
+  }
+
+  return null;
+}
+
+function isConversationActiveWithinWindow(itemEl) {
+  const cutoffMs = getActiveWindowCutoffMs(bmSettings.activeWindow);
   const tsMs = getConversationTimestampMs(itemEl);
   if (tsMs !== null) {
-    return Date.now() - tsMs <= ONE_DAY_MS;
+    return tsMs >= cutoffMs;
   }
 
   // Fallback: parse the rendered relative timestamp text
@@ -1034,15 +1164,9 @@ function isConversationActiveWithinLastDay(itemEl) {
   const text = (tsEl?.textContent || '').replace(/\s+/g, ' ').trim();
   if (!text) return true; // Don't hide if timestamp hasn't rendered yet
 
-  if (/^(just\s+)?now$/i.test(text)) return true;
-  if (/^<\s*1\s*(m|min|mins|minute|minutes)$/i.test(text)) return true;
-  if (/^\d+\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)(\s+ago)?$/i.test(text)) {
-    return true;
-  }
-  // Time of day (e.g. "10:45 AM", "2:05 PM", "14:30") means today
-  if (/^\d{1,2}:\d{2}(\s*[AP]M)?$/i.test(text)) return true;
-
-  return false;
+  const fallbackMs = parseRelativeTimestampFallbackMs(text);
+  if (fallbackMs === null) return false;
+  return fallbackMs >= cutoffMs;
 }
 
 function isConversationUnread(itemEl) {
@@ -1241,7 +1365,7 @@ function syncConversationFilter() {
       shouldHide = true;
     } else if (!pinned && !isSelected) {
       if (convFilterMode === 'active') {
-        shouldHide = !isConversationUnread(item) && !isConversationActiveWithinLastDay(item);
+        shouldHide = !isConversationUnread(item) && !isConversationActiveWithinWindow(item);
       } else if (convFilterMode === 'contacts') {
         shouldHide = !isConversationContact(item);
       }
