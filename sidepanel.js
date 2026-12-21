@@ -7,6 +7,13 @@ const retryBtn = document.getElementById('retry-sidebar-btn');
 
 let keepAlivePort = null;
 
+// Register this side panel's window with the service worker for single-instance support
+chrome.windows.getCurrent().then((win) => {
+  if (typeof win?.id === 'number') {
+    chrome.runtime.connect({ name: `panel-window:${win.id}` });
+  }
+}).catch(() => {});
+
 function startKeepAlive() {
   if (keepAlivePort) return;
   try {

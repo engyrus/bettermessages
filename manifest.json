@@ -15,7 +15,8 @@
     "browsingData",
     "offscreen",
     "clipboardWrite",
-    "clipboardRead"
+    "clipboardRead",
+    "storage"
   ],
   "host_permissions": [
     "https://messages.google.com/*",
@@ -37,7 +38,7 @@
     "default_path": "sidepanel.html"
   },
   "commands": {
-    "_execute_action": {
+    "open-sidebar": {
       "suggested_key": {
         "default": "Alt+Shift+M"
       },

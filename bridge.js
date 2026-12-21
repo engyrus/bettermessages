@@ -6,6 +6,34 @@ const isInBetterMessages =
   Array.from(window.location.ancestorOrigins || []).includes(expectedOrigin);
 
 if (isInBetterMessages) {
+  const DEFAULT_SETTINGS = {
+    hidePhoneOnly: false,
+    singleInstance: false,
+    markOldUnreadRead: false,
+  };
+
+  function pushSettingsToMain(raw) {
+    const settings = { ...DEFAULT_SETTINGS, ...(raw || {}) };
+    window.postMessage(
+      { source: 'bettermessages-bridge', type: 'settings-updated', settings },
+      '*'
+    );
+  }
+
+  function loadAndPushSettings() {
+    chrome.storage.local.get('userSettings', (res) => {
+      if (chrome.runtime.lastError) return;
+      pushSettingsToMain(res?.userSettings);
+    });
+  }
+
+  loadAndPushSettings();
+
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== 'local' || !changes.userSettings) return;
+    pushSettingsToMain(changes.userSettings.newValue);
+  });
+
   window.addEventListener('message', (event) => {
     if (event.source !== window) return;
     const data = event.data;
@@ -14,6 +42,14 @@ if (isInBetterMessages) {
       chrome.runtime.sendMessage({ type: 'copy-to-clipboard', text: String(data.text) });
     } else if (data.type === 'pairing-required') {
       chrome.runtime.sendMessage({ type: 'pairing-required' });
+    } else if (data.type === 'request-settings') {
+      loadAndPushSettings();
+    } else if (data.type === 'update-settings' && data.patch && typeof data.patch === 'object') {
+      chrome.storage.local.get('userSettings', (res) => {
+        if (chrome.runtime.lastError) return;
+        const merged = { ...DEFAULT_SETTINGS, ...(res?.userSettings || {}), ...data.patch };
+        chrome.storage.local.set({ userSettings: merged });
+      });
     }
   });
 } else if (window === window.top) {

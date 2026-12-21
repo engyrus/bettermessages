@@ -1,6 +1,67 @@
-chrome.sidePanel
-  .setPanelBehavior({ openPanelOnActionClick: true })
-  .catch((error) => console.error(error));
+const openPanelPorts = new Map();
+let cachedSingleInstance = false;
+
+async function configureSidePanelBehavior(singleInstanceOverride) {
+  let singleInstance = singleInstanceOverride;
+  if (typeof singleInstance !== 'boolean') {
+    const { userSettings } = await chrome.storage.local.get('userSettings');
+    singleInstance = Boolean(userSettings?.singleInstance);
+  }
+  cachedSingleInstance = Boolean(singleInstance);
+  await chrome.sidePanel
+    .setPanelBehavior({ openPanelOnActionClick: !singleInstance })
+    .catch((error) => console.error(error));
+}
+
+configureSidePanelBehavior();
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== 'local' || !changes.userSettings) return;
+  const next = Boolean(changes.userSettings.newValue?.singleInstance);
+  configureSidePanelBehavior(next);
+});
+
+// MUST remain synchronous before chrome.sidePanel.open() to preserve the user gesture.
+function handleOpenOrFocusPanel(tab, enforceSingleInstance) {
+  const currentWindowId = tab?.windowId;
+  let existingOtherWindowId = null;
+  let openInCurrentWindow = false;
+
+  for (const winId of openPanelPorts.keys()) {
+    if (winId === currentWindowId) openInCurrentWindow = true;
+    else if (existingOtherWindowId === null) existingOtherWindowId = winId;
+  }
+
+  if (enforceSingleInstance && existingOtherWindowId !== null) {
+    chrome.windows.update(existingOtherWindowId, { focused: true }).catch(() => {
+      openPanelPorts.delete(existingOtherWindowId);
+    });
+    return;
+  }
+
+  if (openInCurrentWindow) {
+    if (typeof chrome.sidePanel.close === 'function' && typeof currentWindowId === 'number') {
+      chrome.sidePanel.close({ windowId: currentWindowId }).catch(() => {});
+    }
+    return;
+  }
+
+  if (typeof currentWindowId === 'number') {
+    chrome.sidePanel.open({ windowId: currentWindowId }).catch(console.error);
+  }
+}
+
+// Fires when singleInstance is enabled (openPanelOnActionClick: false)
+chrome.action.onClicked.addListener((tab) => {
+  handleOpenOrFocusPanel(tab, true);
+});
+
+// Handles the named open hotkey in both single- and multi-instance modes
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === 'open-sidebar') {
+    handleOpenOrFocusPanel(tab, cachedSingleInstance);
+  }
+});
 
 function clearCachedFramingHeaders() {
   chrome.browsingData.remove(
@@ -50,8 +111,18 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   }
 });
 
-// Keep service worker alive while sidepanel is waiting for pairing to finish
+// Track live side panel windows and keep service worker alive while waiting for pairing
 chrome.runtime.onConnect.addListener((port) => {
+  const match = port.name.match(/^panel-window:(\d+)$/);
+  if (match) {
+    const windowId = Number.parseInt(match[1], 10);
+    openPanelPorts.set(windowId, port);
+    configureSidePanelBehavior(); // refresh cachedSingleInstance
+    port.onDisconnect.addListener(() => {
+      if (openPanelPorts.get(windowId) === port) openPanelPorts.delete(windowId);
+    });
+    return;
+  }
   if (port.name !== 'pairing-wait') return;
 });
 
@@ -104,5 +175,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 });
 
-chrome.runtime.onInstalled.addListener(clearCachedFramingHeaders);
-chrome.runtime.onStartup.addListener(clearCachedFramingHeaders);
+chrome.runtime.onInstalled.addListener(() => {
+  clearCachedFramingHeaders();
+  configureSidePanelBehavior();
+});
+chrome.runtime.onStartup.addListener(() => {
+  clearCachedFramingHeaders();
+  configureSidePanelBehavior();
+});

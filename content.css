@@ -492,7 +492,7 @@ mws-message-actions .mat-mdc-button-touch-target {
 }
 
 /* ==========================================================================
-   Pinned / Unpinned Conversation Filter Dropdown ("All" / "Active")
+   Pinned / Unpinned Conversation Filter Dropdown ("All" / "Active" / "Contacts")
    ========================================================================== */
 
 mws-conversation-list-item.bettermessages-conv-hidden,
@@ -571,16 +571,16 @@ body.dark-theme #bettermessages-conv-filter:focus-visible {
 .main-container:not(.main-page) mw-main-nav #bettermessages-pinned-header-bar,
 .main-container:not(.main-page) mw-main-nav #bettermessages-conv-filter-bar {
   justify-content: center !important;
-  padding: 4px 2px !important;
+  padding: 4px 1px !important;
   margin: 2px 0 !important;
 }
 
 .main-container:not(.main-page) mw-main-nav #bettermessages-pinned-label {
   box-sizing: border-box !important;
-  width: 52px !important;
-  max-width: 52px !important;
-  padding: 3px 4px !important;
-  font-size: 9.5px !important;
+  width: 54px !important;
+  max-width: 54px !important;
+  padding: 3px 2px !important;
+  font-size: 8.5px !important;
   line-height: 1.2 !important;
   text-align: center !important;
   border-radius: 6px !important;
@@ -590,21 +590,155 @@ body.dark-theme #bettermessages-conv-filter:focus-visible {
   appearance: none !important;
   -webkit-appearance: none !important;
   box-sizing: border-box !important;
-  width: 52px !important;
-  max-width: 52px !important;
-  padding: 3px 11px 3px 4px !important;
-  font-size: 9.5px !important;
+  width: 54px !important;
+  max-width: 54px !important;
+  padding: 3px 9px 3px 2px !important;
+  font-size: 8.5px !important;
   line-height: 1.2 !important;
   text-align: center !important;
   text-align-last: center !important;
   border-radius: 6px !important;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3E%3Cpath fill='%233c4043' d='M1.5 2.5 4 5.5 6.5 2.5z'/%3E%3C/svg%3E") !important;
   background-repeat: no-repeat !important;
-  background-position: right 3px center !important;
-  background-size: 7px 7px !important;
+  background-position: right 2px center !important;
+  background-size: 6px 6px !important;
 }
 
 body.dark-theme .main-container:not(.main-page) mw-main-nav #bettermessages-conv-filter {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3E%3Cpath fill='%23e3e3e3' d='M1.5 2.5 4 5.5 6.5 2.5z'/%3E%3C/svg%3E") !important;
+}
+
+/* Keep programmatic "Mark as read" menu clicks completely invisible */
+&.bettermessages-silent-menu .cdk-overlay-container {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* ==========================================================================
+   BetterMessages Section Integrated into Google Messages /web/settings
+   ========================================================================== */
+
+#bettermessages-settings-section {
+  width: 100% !important;
+  box-sizing: border-box !important;
+  margin: 0 0 16px 0 !important;
+  padding: 0 0 12px 0 !important;
+  border-bottom: 1px solid rgba(128, 134, 139, 0.25) !important;
+  font-family: "Google Sans", Roboto, system-ui, -apple-system, sans-serif !important;
+}
+
+.bettermessages-settings-heading {
+  margin: 0 0 12px 0 !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.01em !important;
+  color: #1a73e8 !important;
+}
+
+body.dark-theme .bettermessages-settings-heading {
+  color: #8ab4f8 !important;
+}
+
+.bettermessages-settings-list {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 14px !important;
+}
+
+.bettermessages-setting-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 16px !important;
+  cursor: pointer !important;
+  user-select: none !important;
+}
+
+.bettermessages-setting-text {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+}
+
+.bettermessages-setting-title {
+  font-size: 14px !important;
+  line-height: 1.35 !important;
+  color: #202124 !important;
+}
+
+.bettermessages-setting-subtitle {
+  font-size: 12px !important;
+  line-height: 1.35 !important;
+  color: #5f6368 !important;
+}
+
+body.dark-theme .bettermessages-setting-title {
+  color: #e3e3e3 !important;
+}
+
+body.dark-theme .bettermessages-setting-subtitle {
+  color: #c4c7c5 !important;
+}
+
+.bettermessages-switch {
+  position: relative !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  flex-shrink: 0 !important;
+  width: 36px !important;
+  height: 20px !important;
+}
+
+.bettermessages-switch input {
+  opacity: 0 !important;
+  width: 0 !important;
+  height: 0 !important;
+  position: absolute !important;
+}
+
+.bettermessages-switch-track {
+  position: relative !important;
+  display: block !important;
+  width: 36px !important;
+  height: 20px !important;
+  border-radius: 999px !important;
+  background-color: rgba(128, 134, 139, 0.45) !important;
+  transition: background-color 0.15s ease !important;
+}
+
+.bettermessages-switch-track::after {
+  content: "" !important;
+  position: absolute !important;
+  top: 2px !important;
+  left: 2px !important;
+  width: 16px !important;
+  height: 16px !important;
+  border-radius: 50% !important;
+  background-color: #ffffff !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25) !important;
+  transition: transform 0.15s ease !important;
+}
+
+.bettermessages-switch input:checked + .bettermessages-switch-track {
+  background-color: #1a73e8 !important;
+}
+
+body.dark-theme .bettermessages-switch input:checked + .bettermessages-switch-track {
+  background-color: #8ab4f8 !important;
+}
+
+body.dark-theme .bettermessages-switch input:checked + .bettermessages-switch-track::after {
+  background-color: #062e6f !important;
+}
+
+.bettermessages-switch input:checked + .bettermessages-switch-track::after {
+  transform: translateX(16px) !important;
+}
+
+.bettermessages-switch input:focus-visible + .bettermessages-switch-track {
+  outline: 2px solid #1a73e8 !important;
+  outline-offset: 2px !important;
 }
 }

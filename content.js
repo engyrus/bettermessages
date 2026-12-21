@@ -692,7 +692,343 @@ function hideUnpairMenuItem() {
 }
 
 // ==========================================================================
-// Filter Unpinned Conversations ("Active" = unread or active in last 24h vs "All")
+// BetterMessages Settings (integrated into Google Messages /web/settings)
+// ==========================================================================
+
+const SETTINGS_CACHE_KEY = 'bettermessages_settings_cache';
+const DEFAULT_BM_SETTINGS = {
+  hidePhoneOnly: false,
+  singleInstance: false,
+  markOldUnreadRead: false,
+};
+
+let bmSettings = { ...DEFAULT_BM_SETTINGS };
+try {
+  const cached = localStorage.getItem(SETTINGS_CACHE_KEY);
+  if (cached) {
+    bmSettings = { ...DEFAULT_BM_SETTINGS, ...JSON.parse(cached) };
+  }
+} catch (_) {}
+
+function saveSettingsCache() {
+  try {
+    localStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify(bmSettings));
+  } catch (_) {}
+}
+
+function updateBetterMessagesSetting(key, value) {
+  bmSettings = { ...bmSettings, [key]: Boolean(value) };
+  saveSettingsCache();
+  window.postMessage(
+    { source: 'bettermessages', type: 'update-settings', patch: { [key]: Boolean(value) } },
+    '*'
+  );
+  syncSettingsToggleStates();
+  syncConversationFilter();
+  if (bmSettings.markOldUnreadRead) {
+    markOldUnpinnedConversationsRead();
+  }
+}
+
+window.addEventListener('message', (event) => {
+  if (event.source !== window) return;
+  const data = event.data;
+  if (!data || data.source !== 'bettermessages-bridge' || data.type !== 'settings-updated') return;
+  bmSettings = { ...DEFAULT_BM_SETTINGS, ...(data.settings || {}) };
+  saveSettingsCache();
+  syncSettingsToggleStates();
+  syncConversationFilter();
+  if (bmSettings.markOldUnreadRead) {
+    markOldUnpinnedConversationsRead();
+  }
+});
+
+// Request authoritative settings from bridge.js (chrome.storage.local) on startup
+window.postMessage({ source: 'bettermessages', type: 'request-settings' }, '*');
+
+function isPhoneOnlyConversation(itemEl) {
+  const snippetEl = itemEl.querySelector('mws-conversation-snippet, .snippet-text');
+  const text = (snippetEl?.textContent || '').replace(/\s+/g, ' ').trim();
+  if (!text || /^you:/i.test(text)) return false;
+  return /^(view|open|available)\s+on\s+(your\s+)?phone\b|not\s+available\s+on(\s+the)?\s+web|isn['’]t\s+available\s+on(\s+the)?\s+web/i.test(
+    text
+  );
+}
+
+const attemptedMarkReadIds = new Set();
+let markReadQueueRunning = false;
+
+function getConversationKey(itemEl) {
+  const link = itemEl.querySelector('a.list-item');
+  const href = link?.getAttribute('href');
+  if (href) return href;
+  const comp = getConvListItemComponent(itemEl);
+  return comp?.Ha?.id ? String(comp.Ha.id) : null;
+}
+
+function isOverlayMenuOrDialogOpen() {
+  return Boolean(
+    document.querySelector(
+      '.cdk-overlay-pane .mat-mdc-menu-panel, .cdk-overlay-pane .mat-menu-panel, .cdk-overlay-pane [role="menu"], mat-dialog-container'
+    )
+  );
+}
+
+function findMarkAsReadMenuItem() {
+  const overlays = document.querySelectorAll('.cdk-overlay-pane, [role="menu"]');
+  for (const container of overlays) {
+    const items = container.querySelectorAll(
+      '[data-e2e-conversation-action-mark-as-read], [data-e2e-mark-as-read], button, a, [role="menuitem"], [mat-menu-item]'
+    );
+    for (const item of items) {
+      if (
+        item.hasAttribute('data-e2e-conversation-action-mark-as-read') ||
+        item.hasAttribute('data-e2e-mark-as-read') ||
+        /^mark\s+as\s+read$/i.test(getMenuItemLabel(item))
+      ) {
+        return item;
+      }
+    }
+  }
+  return null;
+}
+
+function dismissOpenOverlayMenu() {
+  const backdrop = document.querySelector('.cdk-overlay-backdrop');
+  if (backdrop) {
+    backdrop.click();
+    return;
+  }
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+}
+
+function markConversationItemAsRead(itemEl) {
+  return new Promise((resolve) => {
+    const menuBtn = itemEl.querySelector(
+      'button[data-e2e-conversation-menu-button], .list-item-menu button, button.menu-trigger, button[aria-label*="More" i], button[aria-label*="options" i]'
+    );
+    if (!menuBtn) {
+      resolve(false);
+      return;
+    }
+
+    menuBtn.click();
+
+    let attempts = 0;
+    const poll = () => {
+      attempts++;
+      const markReadItem = findMarkAsReadMenuItem();
+      if (markReadItem) {
+        markReadItem.click();
+        setTimeout(() => resolve(true), 200);
+        return;
+      }
+      if (attempts >= 12) {
+        dismissOpenOverlayMenu();
+        setTimeout(() => resolve(false), 150);
+        return;
+      }
+      setTimeout(poll, 30);
+    };
+    requestAnimationFrame(poll);
+  });
+}
+
+function isUserTyping() {
+  const el = document.activeElement;
+  if (!el || !(el instanceof HTMLElement)) return false;
+  const tag = el.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return true;
+  if (el.isContentEditable) return true;
+  return Boolean(el.closest('[contenteditable="true"], [role="textbox"]'));
+}
+
+async function markOldUnpinnedConversationsRead() {
+  if (!bmSettings.markOldUnreadRead || markReadQueueRunning) return;
+  if (/\/(archived|spam|settings)(\/|$)/i.test(location.pathname)) return;
+  if (isOverlayMenuOrDialogOpen() || isUserTyping()) return;
+
+  const items = Array.from(document.querySelectorAll('mws-conversation-list-item'));
+  const targets = items.filter((item) => {
+    if (isConversationPinned(item)) return false;
+    if (!isConversationUnread(item)) return false;
+    if (isConversationActiveWithinLastDay(item)) return false;
+    const key = getConversationKey(item);
+    if (!key || attemptedMarkReadIds.has(key)) return false;
+    return true;
+  });
+
+  if (targets.length === 0) return;
+
+  const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  markReadQueueRunning = true;
+  document.documentElement.classList.add('bettermessages-silent-menu');
+  try {
+    for (const item of targets) {
+      if (!bmSettings.markOldUnreadRead || isUserTyping()) break;
+      if (!item.isConnected || !isConversationUnread(item)) continue;
+      const key = getConversationKey(item);
+      if (!key || attemptedMarkReadIds.has(key)) continue;
+      attemptedMarkReadIds.add(key);
+      await markConversationItemAsRead(item);
+    }
+  } finally {
+    document.documentElement.classList.remove('bettermessages-silent-menu');
+    markReadQueueRunning = false;
+    if (
+      prevFocus &&
+      prevFocus.isConnected &&
+      document.activeElement !== prevFocus &&
+      (!document.activeElement ||
+        document.activeElement === document.body ||
+        document.activeElement.closest('.cdk-overlay-container'))
+    ) {
+      try {
+        prevFocus.focus({ preventScroll: true });
+      } catch (_) {}
+    }
+  }
+}
+
+const BM_SETTING_ITEMS = [
+  {
+    key: 'hidePhoneOnly',
+    label: 'Hide conversations that can only be read on phone',
+    subtitle: '',
+  },
+  {
+    key: 'singleInstance',
+    label: 'Allow only one instance of BetterMessages',
+    subtitle: "Bring window where it's open to the front instead",
+  },
+  {
+    key: 'markOldUnreadRead',
+    label: 'Mark unpinned conversations read after 1 day',
+    subtitle: '',
+  },
+];
+
+function syncSettingsToggleStates() {
+  const section = document.getElementById('bettermessages-settings-section');
+  if (!section) return;
+  BM_SETTING_ITEMS.forEach(({ key }) => {
+    const input = section.querySelector(`input[data-bm-setting="${key}"]`);
+    if (input && input.checked !== Boolean(bmSettings[key])) {
+      input.checked = Boolean(bmSettings[key]);
+    }
+  });
+}
+
+function createBetterMessagesSettingsSection() {
+  const section = document.createElement('section');
+  section.id = 'bettermessages-settings-section';
+
+  const heading = document.createElement('h2');
+  heading.className = 'bettermessages-settings-heading';
+  heading.textContent = 'BetterMessages';
+  section.appendChild(heading);
+
+  const list = document.createElement('div');
+  list.className = 'bettermessages-settings-list';
+
+  BM_SETTING_ITEMS.forEach(({ key, label, subtitle }) => {
+    const row = document.createElement('label');
+    row.className = 'bettermessages-setting-row';
+
+    const textCol = document.createElement('div');
+    textCol.className = 'bettermessages-setting-text';
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'bettermessages-setting-title';
+    titleEl.textContent = label;
+    textCol.appendChild(titleEl);
+
+    if (subtitle) {
+      const subEl = document.createElement('div');
+      subEl.className = 'bettermessages-setting-subtitle';
+      subEl.textContent = subtitle;
+      textCol.appendChild(subEl);
+    }
+
+    const switchWrap = document.createElement('span');
+    switchWrap.className = 'bettermessages-switch';
+
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.dataset.bmSetting = key;
+    input.checked = Boolean(bmSettings[key]);
+    input.addEventListener('change', () => {
+      updateBetterMessagesSetting(key, input.checked);
+    });
+
+    const slider = document.createElement('span');
+    slider.className = 'bettermessages-switch-track';
+
+    switchWrap.appendChild(input);
+    switchWrap.appendChild(slider);
+
+    row.appendChild(textCol);
+    row.appendChild(switchWrap);
+    list.appendChild(row);
+  });
+
+  section.appendChild(list);
+  return section;
+}
+
+function findGoogleSettingsContainer() {
+  const direct = document.querySelector(
+    'mw-settings-page .settings-container, mw-settings-page .settings-list, mws-settings .settings-container, mws-settings .settings-list, .settings-container .settings-list'
+  );
+  if (direct) return direct;
+
+  const root = document.querySelector('mw-settings-page, mws-settings, main, mw-g-ui-container');
+  if (!root) return null;
+
+  const firstControl = root.querySelector(
+    'mat-slide-toggle, mw-settings-item, .setting-item, [role="switch"]'
+  );
+  if (!firstControl) return null;
+
+  // Walk up to the nearest container that holds multiple setting rows (or stops at root)
+  let el = firstControl.parentElement;
+  let candidate = el;
+  while (el && el !== root && el !== document.body) {
+    if (el.children.length > 1) {
+      candidate = el;
+      // Stop once we reach a container that holds multiple settings/toggles
+      if (el.querySelectorAll('mat-slide-toggle, [role="switch"]').length > 1) {
+        return el;
+      }
+    }
+    el = el.parentElement;
+  }
+  return candidate;
+}
+
+function syncBetterMessagesSettingsSection() {
+  if (!/\/settings(\/|$)/i.test(location.pathname)) {
+    const existing = document.getElementById('bettermessages-settings-section');
+    if (existing) existing.remove();
+    return;
+  }
+
+  const container = findGoogleSettingsContainer();
+  if (!container) return;
+
+  let section = document.getElementById('bettermessages-settings-section');
+  if (!section) {
+    section = createBetterMessagesSettingsSection();
+  }
+
+  if (section.parentElement !== container || container.firstElementChild !== section) {
+    container.insertBefore(section, container.firstElementChild);
+  }
+  syncSettingsToggleStates();
+}
+
+// ==========================================================================
+// Filter Unpinned Conversations ("All" / "Active" / "Contacts")
 // ==========================================================================
 
 const CONV_FILTER_STORAGE_KEY = 'bettermessages_conv_filter';
@@ -701,7 +1037,7 @@ const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 let convFilterMode = 'active';
 try {
   const saved = localStorage.getItem(CONV_FILTER_STORAGE_KEY);
-  if (saved === 'all' || saved === 'active') {
+  if (saved === 'all' || saved === 'active' || saved === 'contacts') {
     convFilterMode = saved;
   } else if (saved === 'recent') {
     convFilterMode = 'active';
@@ -842,6 +1178,37 @@ function isConversationUnread(itemEl) {
   );
 }
 
+function isPhoneNumberOrShortCode(part) {
+  // Strip invisible bidi control characters and whitespace
+  const cleaned = part.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim();
+  if (!cleaned) return true;
+  if (/^(unknown|anonymous|private(\s+number)?|no\s+caller\s+id)$/i.test(cleaned)) {
+    return true;
+  }
+  // Only digits and phone-number punctuation (with at least 3 digits)
+  return /^[\d\s+\-().\u00a0]+$/.test(cleaned) && (cleaned.match(/\d/g) || []).length >= 3;
+}
+
+function isConversationContact(itemEl) {
+  // Exclude verified RCS business senders (not personal address book contacts)
+  if (
+    itemEl.querySelector(
+      '[data-e2e-verified-badge], .verified-badge, mws-verified-badge, mw-verified-badge, [aria-label*="verified" i], [title*="verified" i]'
+    )
+  ) {
+    return false;
+  }
+
+  const nameEl = itemEl.querySelector('[data-e2e-conversation-name], .conversation-name, .name');
+  const rawName = (nameEl?.textContent || '').replace(/\s+/g, ' ').trim();
+  if (!rawName) return true; // Don't hide before name renders
+
+  // For group chats (comma-separated participants), treat as contact if any participant is a saved contact
+  const parts = rawName.split(',').map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0) return true;
+  return parts.some((part) => !isPhoneNumberOrShortCode(part));
+}
+
 function getOrCreateConvFilterBar() {
   let bar = document.getElementById('bettermessages-conv-filter-bar');
   if (bar) {
@@ -868,12 +1235,18 @@ function getOrCreateConvFilterBar() {
   activeOpt.value = 'active';
   activeOpt.textContent = 'Active';
 
+  const contactsOpt = document.createElement('option');
+  contactsOpt.value = 'contacts';
+  contactsOpt.textContent = 'Contacts';
+
   select.appendChild(allOpt);
   select.appendChild(activeOpt);
+  select.appendChild(contactsOpt);
   select.value = convFilterMode;
 
   select.addEventListener('change', () => {
-    convFilterMode = select.value === 'all' ? 'all' : 'active';
+    convFilterMode =
+      select.value === 'all' || select.value === 'contacts' ? select.value : 'active';
     try {
       localStorage.setItem(CONV_FILTER_STORAGE_KEY, convFilterMode);
     } catch (_) {}
@@ -929,12 +1302,16 @@ function syncConversationFilter() {
     const isSelected = Boolean(
       item.querySelector('a.list-item.selected, a.list-item[aria-selected="true"]')
     );
-    const shouldHide =
-      convFilterMode === 'active' &&
-      !pinned &&
-      !isSelected &&
-      !isConversationUnread(item) &&
-      !isConversationActiveWithinLastDay(item);
+    let shouldHide = false;
+    if (!isSelected && bmSettings.hidePhoneOnly && isPhoneOnlyConversation(item)) {
+      shouldHide = true;
+    } else if (!pinned && !isSelected) {
+      if (convFilterMode === 'active') {
+        shouldHide = !isConversationUnread(item) && !isConversationActiveWithinLastDay(item);
+      } else if (convFilterMode === 'contacts') {
+        shouldHide = !isConversationContact(item);
+      }
+    }
 
     item.classList.toggle('bettermessages-conv-hidden', shouldHide);
   }
@@ -966,6 +1343,8 @@ function handleDomMutations() {
   syncHeaderBackButton();
   syncConversationRailTooltips();
   syncConversationFilter();
+  syncBetterMessagesSettingsSection();
+  markOldUnpinnedConversationsRead();
   expandMessageActionMenus();
   watchForVerificationCodes();
   hideUnpairMenuItem();
