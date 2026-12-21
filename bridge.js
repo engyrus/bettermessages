@@ -13,6 +13,7 @@ if (isInBetterMessages) {
     copySecurityCodes: true,
     activeWindow: 'yesterday',
     showNewChatsInMyTurnOnce: false,
+    helpDetectBusinesses: false,
   };
 
   function pushSettingsToMain(raw) {
@@ -47,14 +48,32 @@ if (isInBetterMessages) {
     });
   }
 
+  function pushBusinessOverridesToMain(raw) {
+    const map = raw && typeof raw === 'object' ? raw : {};
+    window.postMessage(
+      { source: 'bettermessages-bridge', type: 'business-overrides-updated', map },
+      '*'
+    );
+  }
+
+  function loadAndPushBusinessOverrides() {
+    chrome.storage.sync.get('businessOverrides', (res) => {
+      if (chrome.runtime.lastError) return;
+      pushBusinessOverridesToMain(res?.businessOverrides);
+    });
+  }
+
   loadAndPushSettings();
   loadAndPushParticipation();
+  loadAndPushBusinessOverrides();
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName === 'local' && changes.userSettings) {
       pushSettingsToMain(changes.userSettings.newValue);
     } else if (areaName === 'sync' && changes.participationMap) {
       pushParticipationToMain(changes.participationMap.newValue);
+    } else if (areaName === 'sync' && changes.businessOverrides) {
+      pushBusinessOverridesToMain(changes.businessOverrides.newValue);
     }
   });
 
@@ -70,6 +89,14 @@ if (isInBetterMessages) {
       loadAndPushSettings();
     } else if (data.type === 'request-participation') {
       loadAndPushParticipation();
+    } else if (data.type === 'request-business-overrides') {
+      loadAndPushBusinessOverrides();
+    } else if (data.type === 'report-business' && data.number) {
+      chrome.runtime.sendMessage({
+        type: 'report-business',
+        number: String(data.number),
+        action: data.action === 'not-business' ? 'not-business' : 'business',
+      });
     } else if (data.type === 'update-settings' && data.patch && typeof data.patch === 'object') {
       chrome.storage.local.get('userSettings', (res) => {
         if (chrome.runtime.lastError) return;
@@ -94,6 +121,27 @@ if (isInBetterMessages) {
           }
         }
         chrome.storage.sync.set({ participationMap: next });
+      });
+    } else if (
+      data.type === 'update-business-overrides' &&
+      data.patch &&
+      typeof data.patch === 'object'
+    ) {
+      chrome.storage.sync.get('businessOverrides', (res) => {
+        if (chrome.runtime.lastError) return;
+        const next = { ...(res?.businessOverrides || {}) };
+        for (const [slug, status] of Object.entries(data.patch)) {
+          if (status !== 'b' && status !== 'n') continue;
+          delete next[slug];
+          next[slug] = status;
+        }
+        const keys = Object.keys(next);
+        if (keys.length > MAX_PARTICIPATION_ENTRIES) {
+          for (const oldKey of keys.slice(0, keys.length - MAX_PARTICIPATION_ENTRIES)) {
+            delete next[oldKey];
+          }
+        }
+        chrome.storage.sync.set({ businessOverrides: next });
       });
     }
   });

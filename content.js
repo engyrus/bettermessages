@@ -721,6 +721,7 @@ const DEFAULT_BM_SETTINGS = {
   copySecurityCodes: true,
   activeWindow: 'yesterday',
   showNewChatsInMyTurnOnce: false,
+  helpDetectBusinesses: false,
 };
 
 const ACTIVE_WINDOW_OPTIONS = [
@@ -807,6 +808,12 @@ const BM_SETTING_ITEMS = [
     key: 'showNewChatsInMyTurnOnce',
     label: 'Show new chats in My Turn once',
     subtitle: "Hide again if you don't reply or save as a contact",
+  },
+  {
+    type: 'toggle',
+    key: 'helpDetectBusinesses',
+    label: 'Help us detect businesses',
+    subtitle: 'Open a reporting page when marking or unmarking a business',
   },
   {
     type: 'toggle',
@@ -1386,7 +1393,77 @@ function syncParticipationFromOpenChat() {
   }
 }
 
+const BUSINESS_CACHE_KEY = 'bettermessages_business_cache';
+let businessOverrides = {};
+try {
+  const cachedBiz = localStorage.getItem(BUSINESS_CACHE_KEY);
+  if (cachedBiz) {
+    const parsed = JSON.parse(cachedBiz);
+    if (parsed && typeof parsed === 'object') businessOverrides = parsed;
+  }
+} catch (_) {}
+
+function saveBusinessOverridesCache() {
+  try {
+    localStorage.setItem(BUSINESS_CACHE_KEY, JSON.stringify(businessOverrides));
+  } catch (_) {}
+}
+
+function setBusinessOverride(slug, status) {
+  if (!slug || (status !== 'b' && status !== 'n')) return;
+  if (businessOverrides[slug] === status) return;
+  businessOverrides[slug] = status;
+  saveBusinessOverridesCache();
+  window.postMessage(
+    { source: 'bettermessages', type: 'update-business-overrides', patch: { [slug]: status } },
+    '*'
+  );
+  syncConversationFilter();
+}
+
+window.addEventListener('message', (event) => {
+  if (event.source !== window) return;
+  const data = event.data;
+  if (!data || data.source !== 'bettermessages-bridge' || data.type !== 'business-overrides-updated') {
+    return;
+  }
+  if (data.map && typeof data.map === 'object') {
+    businessOverrides = { ...data.map };
+    saveBusinessOverridesCache();
+    syncConversationFilter();
+  }
+});
+
+// Request synced business overrides from bridge.js (chrome.storage.sync) on startup
+window.postMessage({ source: 'bettermessages', type: 'request-business-overrides' }, '*');
+
+function normalizePhoneNumber(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return null;
+  // Strip leading US/Canada country code '1' from 11-digit NANP numbers
+  if (digits.length === 11 && digits.startsWith('1')) {
+    return digits.slice(1);
+  }
+  return digits;
+}
+
+function extractPhoneNumberForReport(itemEl) {
+  const nameEl = itemEl.querySelector('[data-e2e-conversation-name], .conversation-name, .name');
+  const rawName = (nameEl?.textContent || '')
+    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    .trim();
+  if (rawName && isPhoneNumberOrShortCode(rawName)) {
+    return normalizePhoneNumber(rawName);
+  }
+  return null;
+}
+
 function isShortCodeOrBusiness(itemEl) {
+  const slug = getConversationSlugFromItem(itemEl);
+  if (slug) {
+    if (businessOverrides[slug] === 'b') return true;
+    if (businessOverrides[slug] === 'n') return false;
+  }
   if (
     itemEl.querySelector(
       '[data-e2e-verified-badge], .verified-badge, mws-verified-badge, mw-verified-badge, [aria-label*="verified" i], [title*="verified" i]'
@@ -2049,6 +2126,7 @@ function injectConversationHeaderMenuItems() {
     const deleteItem = items.find((el) => /^(delete|move\s+to\s+trash)$/i.test(getMenuItemLabel(el)));
 
     // Block & report spam (placed directly under Archive if present)
+    let lastInserted = null;
     if (!labels.some((l) => /block\s*(&|and)\s*report\s*spam|report\s*spam/i.test(l))) {
       const spamBtn = createInjectedMenuItem('Block & report spam', () => {
         triggerRowMenuActionForActiveConversation(
@@ -2063,6 +2141,44 @@ function injectConversationHeaderMenuItems() {
         content.insertBefore(spamBtn, deleteItem);
       } else {
         content.appendChild(spamBtn);
+      }
+      lastInserted = spamBtn;
+    }
+
+    // Mark as business / Not a business (placed directly under Block & report spam)
+    const slug = getConversationSlugFromItem(selectedItem);
+    if (slug && !isConversationGroup(selectedItem)) {
+      const currentlyBusiness = isShortCodeOrBusiness(selectedItem);
+      const bizBtn = createInjectedMenuItem(
+        currentlyBusiness ? 'Not a business' : 'Mark as business',
+        () => {
+          const nextStatus = currentlyBusiness ? 'n' : 'b';
+          setBusinessOverride(slug, nextStatus);
+          showToast(currentlyBusiness ? 'Unmarked as business' : 'Marked as business', 2000);
+          if (bmSettings.helpDetectBusinesses) {
+            const phone = extractPhoneNumberForReport(selectedItem);
+            if (phone) {
+              window.postMessage(
+                {
+                  source: 'bettermessages',
+                  type: 'report-business',
+                  number: phone,
+                  action: nextStatus === 'b' ? 'business' : 'not-business',
+                },
+                '*'
+              );
+            }
+          }
+        }
+      );
+      if (lastInserted && lastInserted.parentElement === content) {
+        content.insertBefore(bizBtn, lastInserted.nextSibling);
+      } else if (archiveItem && archiveItem.parentElement === content) {
+        content.insertBefore(bizBtn, archiveItem.nextSibling);
+      } else if (deleteItem && deleteItem.parentElement === content) {
+        content.insertBefore(bizBtn, deleteItem);
+      } else {
+        content.appendChild(bizBtn);
       }
     }
   });

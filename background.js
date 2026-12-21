@@ -83,6 +83,7 @@ async function ensureOffscreenDocument() {
 }
 
 const MESSAGES_URL = 'https://messages.google.com/web/';
+const BUSINESS_REPORT_URL = 'https://example.com/report-business';
 const AUTO_PAIR_COOLDOWN_MS = 15000;
 const AUTH_URL_RE = /^https:\/\/(accounts\.google\.com\/|messages\.google\.com\/web\/(?:u\/\d+\/)?(?:authentication|welcome)(?:[/?#]|$))/i;
 const CONVERSATIONS_URL_RE = /^https:\/\/messages\.google\.com\/web\/(?:u\/\d+\/)?conversations(?:[/?#]|$)/i;
@@ -195,6 +196,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === 'pairing-complete') {
     if (!sender.tab?.id || sender.tab.id !== pairingTabId) return;
     completePairingTab(sender.tab.id);
+    return;
+  }
+
+  if (msg?.type === 'report-business' && msg.number) {
+    const action = msg.action === 'not-business' ? 'not-business' : 'business';
+    const params = new URLSearchParams({
+      number: String(msg.number),
+      action,
+    });
+    const url = `${BUSINESS_REPORT_URL}?${params.toString()}`;
+    chrome.tabs.create({ url, active: true }).catch((error) => console.error(error));
   }
 });
 
