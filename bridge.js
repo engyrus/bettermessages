@@ -14,6 +14,8 @@ if (isInBetterMessages) {
     activeWindow: 'yesterday',
     showNewChatsInMyTurnOnce: false,
     helpDetectBusinesses: false,
+    sortPinnedAlphabetically: false,
+    pinnedLimit: 'all',
   };
 
   function pushSettingsToMain(raw) {

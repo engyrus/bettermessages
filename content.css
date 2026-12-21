@@ -657,6 +657,12 @@ mws-message-actions .mat-mdc-button-touch-target {
    Pinned / Unpinned Conversation Filter Dropdown ("All" / "Active" / "Contacts" / "My Turn" / "Their Turn" / "Groups" / "Business" / "Links")
    ========================================================================== */
 
+/* Ensure flex column layout on the conversation container when alphabetically sorting pinned chats via CSS order */
+mw-main-nav .bettermessages-pinned-alpha {
+  display: flex !important;
+  flex-direction: column !important;
+}
+
 mws-conversation-list-item.bettermessages-conv-hidden,
 .main-container:not(.main-page) mw-main-nav mws-conversation-list-item.bettermessages-conv-hidden {
   display: none !important;

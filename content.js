@@ -732,6 +732,8 @@ const DEFAULT_BM_SETTINGS = {
   activeWindow: 'yesterday',
   showNewChatsInMyTurnOnce: false,
   helpDetectBusinesses: false,
+  sortPinnedAlphabetically: false,
+  pinnedLimit: 'all',
 };
 
 const ACTIVE_WINDOW_OPTIONS = [
@@ -740,6 +742,12 @@ const ACTIVE_WINDOW_OPTIONS = [
   { value: 'last_workday', label: 'Since last workday' },
   { value: 'last_3_days', label: 'Last 3 days' },
   { value: 'last_7_days', label: 'Last 7 days' },
+];
+
+const PINNED_LIMIT_OPTIONS = [
+  { value: '5', label: '5' },
+  { value: '10', label: '10' },
+  { value: 'all', label: 'All' },
 ];
 
 let bmSettings = { ...DEFAULT_BM_SETTINGS };
@@ -758,10 +766,17 @@ function saveSettingsCache() {
 
 function updateBetterMessagesSetting(key, value) {
   const normalized = typeof DEFAULT_BM_SETTINGS[key] === 'boolean' ? Boolean(value) : value;
-  bmSettings = { ...bmSettings, [key]: normalized };
+  const patch = { [key]: normalized };
+  // Sort pinned alphabetically and pinned count limit are mutually exclusive
+  if (key === 'sortPinnedAlphabetically' && normalized === true) {
+    patch.pinnedLimit = 'all';
+  } else if (key === 'pinnedLimit' && normalized !== 'all') {
+    patch.sortPinnedAlphabetically = false;
+  }
+  bmSettings = { ...bmSettings, ...patch };
   saveSettingsCache();
   window.postMessage(
-    { source: 'bettermessages', type: 'update-settings', patch: { [key]: normalized } },
+    { source: 'bettermessages', type: 'update-settings', patch },
     '*'
   );
   if (key === 'activeWindow' || key === 'hidePhoneOnly') {
@@ -805,6 +820,19 @@ const BM_SETTING_ITEMS = [
     key: 'hidePhoneOnly',
     label: 'Hide phone-only chats',
     subtitle: '',
+  },
+  {
+    type: 'toggle',
+    key: 'sortPinnedAlphabetically',
+    label: 'Keep pinned chat order stable',
+    subtitle: 'Shows all pinned chats alphabetically',
+  },
+  {
+    type: 'select',
+    key: 'pinnedLimit',
+    label: 'Show this many pinned chats',
+    subtitle: '',
+    options: PINNED_LIMIT_OPTIONS,
   },
   {
     type: 'select',
@@ -1994,14 +2022,24 @@ function syncConversationFilter() {
   const listParent = items[0].parentElement;
   if (!listParent) return;
 
+  const pinnedItems = [];
+  const unpinnedItems = [];
   let firstPinned = null;
   let firstUnpinned = null;
+  const maxPinned =
+    !bmSettings.sortPinnedAlphabetically &&
+    (bmSettings.pinnedLimit === '5' || bmSettings.pinnedLimit === '10')
+      ? Number(bmSettings.pinnedLimit)
+      : Infinity;
+
   for (const item of items) {
     const pinned = isConversationPinned(item);
-    if (pinned && !firstPinned) {
-      firstPinned = item;
-    } else if (!pinned && !firstUnpinned) {
-      firstUnpinned = item;
+    if (pinned) {
+      pinnedItems.push(item);
+      if (!firstPinned) firstPinned = item;
+    } else {
+      unpinnedItems.push(item);
+      if (!firstUnpinned) firstUnpinned = item;
     }
 
     const isSelected = Boolean(
@@ -2010,6 +2048,10 @@ function syncConversationFilter() {
     let shouldHide = false;
     if (!isSelected && bmSettings.hidePhoneOnly && isPhoneOnlyConversation(item)) {
       shouldHide = true;
+    } else if (pinned && !isSelected) {
+      if (pinnedItems.length > maxPinned) {
+        shouldHide = true;
+      }
     } else if (!pinned && !isSelected) {
       if (convFilterMode === 'active') {
         shouldHide = !isConversationUnread(item) && !isConversationActiveWithinWindow(item);
@@ -2037,8 +2079,9 @@ function syncConversationFilter() {
     item.classList.toggle('bettermessages-conv-hidden', shouldHide);
   }
 
+  let pinnedBar = null;
   if (firstPinned) {
-    const pinnedBar = getOrCreatePinnedHeaderBar();
+    pinnedBar = getOrCreatePinnedHeaderBar();
     if (pinnedBar.parentElement !== listParent || pinnedBar.nextElementSibling !== firstPinned) {
       listParent.insertBefore(pinnedBar, firstPinned);
     }
@@ -2054,6 +2097,33 @@ function syncConversationFilter() {
     }
   } else if (bar.parentElement !== listParent || listParent.lastElementChild !== bar) {
     listParent.appendChild(bar);
+  }
+
+  // Apply alphabetical CSS flex order to pinned chats (without moving DOM nodes)
+  const sortAlpha = Boolean(bmSettings.sortPinnedAlphabetically);
+  listParent.classList.toggle('bettermessages-pinned-alpha', sortAlpha);
+  if (sortAlpha) {
+    if (pinnedBar) pinnedBar.style.order = '0';
+    const sortedPinned = pinnedItems
+      .map((el) => {
+        const nameEl = el.querySelector('[data-e2e-conversation-name], .conversation-name, .name');
+        const name = (nameEl?.textContent || '').replace(/\s+/g, ' ').trim();
+        return { el, name };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    sortedPinned.forEach(({ el }, idx) => {
+      el.style.order = String(idx + 1);
+    });
+    bar.style.order = '10000';
+    unpinnedItems.forEach((el) => {
+      el.style.order = '10001';
+    });
+  } else {
+    if (pinnedBar && pinnedBar.style.order) pinnedBar.style.order = '';
+    if (bar.style.order) bar.style.order = '';
+    items.forEach((el) => {
+      if (el.style.order) el.style.order = '';
+    });
   }
 
   maybeBackfillFilteredList(items);
