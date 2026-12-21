@@ -1180,12 +1180,36 @@ window.addEventListener('pointerup', releaseConvListPointerFreeze, true);
 window.addEventListener('pointercancel', releaseConvListPointerFreeze, true);
 window.addEventListener('blur', releaseConvListPointerFreeze);
 
+function syncFullScreenDialogs() {
+  const panes = document.querySelectorAll('.cdk-overlay-pane.mat-mdc-dialog-panel, .cdk-overlay-pane');
+  panes.forEach((pane) => {
+    const dialog = pane.querySelector('mat-dialog-container');
+    if (!dialog) {
+      pane.classList.remove('bettermessages-full-dialog-pane');
+      return;
+    }
+
+    const titleEl = dialog.querySelector(
+      '[mat-dialog-title], .mat-mdc-dialog-title, .mdc-dialog__title, h1, h2, h3'
+    );
+    const title = (titleEl?.textContent || '').replace(/\s+/g, ' ').trim();
+    const isArchivedOrSpamDialog =
+      /^(archived|spam(\s*(&|and)\s*blocked)?)$/i.test(title) ||
+      Boolean(dialog.querySelector('mws-conversations-list, mws-conversation-list-item'));
+
+    pane.classList.toggle('bettermessages-full-dialog-pane', isArchivedOrSpamDialog);
+  });
+}
+
 function syncConversationFilter() {
-  const items = Array.from(document.querySelectorAll('mws-conversation-list-item'));
+  const isArchivedOrSpam = /\/(archived|spam)(\/|$)/i.test(location.pathname);
+
+  const items = Array.from(document.querySelectorAll('mw-main-nav mws-conversation-list-item'));
   if (items.length === 0) return;
 
   // Never hide conversations in Archived or Spam views
-  if (/\/(archived|spam)(\/|$)/i.test(location.pathname)) {
+  if (isArchivedOrSpam) {
+    document.documentElement.classList.remove('bettermessages-filtered');
     const existingPinnedBar = document.getElementById('bettermessages-pinned-header-bar');
     if (existingPinnedBar) existingPinnedBar.remove();
     const existingBar = document.getElementById('bettermessages-conv-filter-bar');
@@ -1193,6 +1217,8 @@ function syncConversationFilter() {
     items.forEach((item) => item.classList.remove('bettermessages-conv-hidden'));
     return;
   }
+
+  document.documentElement.classList.toggle('bettermessages-filtered', convFilterMode !== 'all');
 
   const listParent = items[0].parentElement;
   if (!listParent) return;
@@ -1257,6 +1283,7 @@ function handleDomMutations() {
   syncHeaderBackButton();
   syncConversationRailTooltips();
   syncConversationFilter();
+  syncFullScreenDialogs();
   syncBetterMessagesSettingsSection();
   expandMessageActionMenus();
   watchForVerificationCodes();
