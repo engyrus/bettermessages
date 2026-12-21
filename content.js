@@ -782,6 +782,9 @@ function updateBetterMessagesSetting(key, value) {
   if (key === 'activeWindow' || key === 'hidePhoneOnly') {
     resetBackfillState();
   }
+  if (key === 'pinnedLimit' || key === 'sortPinnedAlphabetically') {
+    pinnedExpanded = false;
+  }
   syncSettingsToggleStates();
   syncConversationFilter();
 }
@@ -1738,6 +1741,8 @@ function getOrCreateConvFilterBar() {
   return bar;
 }
 
+let pinnedExpanded = false;
+
 function getOrCreatePinnedHeaderBar() {
   let bar = document.getElementById('bettermessages-pinned-header-bar');
   if (bar) return bar;
@@ -1745,9 +1750,17 @@ function getOrCreatePinnedHeaderBar() {
   bar = document.createElement('div');
   bar.id = 'bettermessages-pinned-header-bar';
 
-  const label = document.createElement('span');
+  const label = document.createElement('button');
+  label.type = 'button';
   label.id = 'bettermessages-pinned-label';
   label.textContent = 'Pinned';
+  label.addEventListener('click', (e) => {
+    if (!label.classList.contains('expandable')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pinnedExpanded = !pinnedExpanded;
+    syncConversationFilter();
+  });
 
   bar.appendChild(label);
   return bar;
@@ -2049,7 +2062,7 @@ function syncConversationFilter() {
     if (!isSelected && bmSettings.hidePhoneOnly && isPhoneOnlyConversation(item)) {
       shouldHide = true;
     } else if (pinned && !isSelected) {
-      if (pinnedItems.length > maxPinned) {
+      if (!pinnedExpanded && pinnedItems.length > maxPinned) {
         shouldHide = true;
       }
     } else if (!pinned && !isSelected) {
@@ -2082,6 +2095,24 @@ function syncConversationFilter() {
   let pinnedBar = null;
   if (firstPinned) {
     pinnedBar = getOrCreatePinnedHeaderBar();
+    const pinnedLabel = pinnedBar.querySelector('#bettermessages-pinned-label');
+    if (pinnedLabel) {
+      const canExpand = Number.isFinite(maxPinned) && pinnedItems.length > maxPinned;
+      pinnedLabel.classList.toggle('expandable', canExpand);
+      if (canExpand) {
+        const nextText = pinnedExpanded ? 'Pinned ▴' : 'Pinned ▾';
+        if (pinnedLabel.textContent !== nextText) pinnedLabel.textContent = nextText;
+        const nextTitle = pinnedExpanded
+          ? `Show top ${maxPinned} pinned chats`
+          : `Show all ${pinnedItems.length} pinned chats`;
+        if (pinnedLabel.title !== nextTitle) pinnedLabel.title = nextTitle;
+        pinnedLabel.setAttribute('aria-expanded', String(pinnedExpanded));
+      } else {
+        if (pinnedLabel.textContent !== 'Pinned') pinnedLabel.textContent = 'Pinned';
+        if (pinnedLabel.title) pinnedLabel.removeAttribute('title');
+        pinnedLabel.removeAttribute('aria-expanded');
+      }
+    }
     if (pinnedBar.parentElement !== listParent || pinnedBar.nextElementSibling !== firstPinned) {
       listParent.insertBefore(pinnedBar, firstPinned);
     }

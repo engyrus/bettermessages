@@ -709,11 +709,29 @@ mws-conversation-list-item.bettermessages-conv-hidden,
   border-radius: 999px !important;
   padding: 3px 10px !important;
   user-select: none !important;
+  cursor: default !important;
+  outline: none !important;
+}
+
+#bettermessages-pinned-label.expandable {
+  cursor: pointer !important;
+}
+
+#bettermessages-pinned-label.expandable:hover,
+#bettermessages-pinned-label.expandable:focus-visible {
+  background-color: rgba(128, 134, 139, 0.12) !important;
+  border-color: rgba(128, 134, 139, 0.55) !important;
 }
 
 body.dark-theme #bettermessages-pinned-label {
   color: #e3e3e3 !important;
   border-color: rgba(255, 255, 255, 0.22) !important;
+}
+
+body.dark-theme #bettermessages-pinned-label.expandable:hover,
+body.dark-theme #bettermessages-pinned-label.expandable:focus-visible {
+  background-color: rgba(255, 255, 255, 0.1) !important;
+  border-color: rgba(255, 255, 255, 0.38) !important;
 }
 
 #bettermessages-conv-filter-bar {
