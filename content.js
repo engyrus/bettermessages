@@ -764,7 +764,7 @@ function isPhoneOnlyConversation(itemEl) {
 const BM_SETTING_ITEMS = [
   {
     key: 'hidePhoneOnly',
-    label: 'Hide conversations that can only be read on phone',
+    label: 'Hide phone-only chats',
     subtitle: '',
   },
   {
