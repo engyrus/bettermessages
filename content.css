@@ -608,12 +608,6 @@ body.dark-theme .main-container:not(.main-page) mw-main-nav #bettermessages-conv
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3E%3Cpath fill='%23e3e3e3' d='M1.5 2.5 4 5.5 6.5 2.5z'/%3E%3C/svg%3E") !important;
 }
 
-/* Keep programmatic "Mark as read" menu clicks completely invisible */
-&.bettermessages-silent-menu .cdk-overlay-container {
-  opacity: 0 !important;
-  pointer-events: none !important;
-}
-
 /* ==========================================================================
    BetterMessages Section Integrated into Google Messages /web/settings
    ========================================================================== */

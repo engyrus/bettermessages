@@ -9,7 +9,7 @@ if (isInBetterMessages) {
   const DEFAULT_SETTINGS = {
     hidePhoneOnly: false,
     singleInstance: false,
-    markOldUnreadRead: false,
+    returnToLastConversation: true,
   };
 
   function pushSettingsToMain(raw) {

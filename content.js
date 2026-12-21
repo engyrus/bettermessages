@@ -105,6 +105,15 @@ function isBlockingDialogOpen() {
 }
 
 function trackAndRestoreConversation() {
+  if (!bmSettings.returnToLastConversation) {
+    pendingRestore = null;
+    if (restoreTimer) {
+      clearTimeout(restoreTimer);
+      restoreTimer = null;
+    }
+    return;
+  }
+
   const match = location.pathname.match(/\/conversations\/([^/?#]+)$/);
   const activeSlug = match && match[1] !== 'new' ? match[1] : null;
 
@@ -699,7 +708,7 @@ const SETTINGS_CACHE_KEY = 'bettermessages_settings_cache';
 const DEFAULT_BM_SETTINGS = {
   hidePhoneOnly: false,
   singleInstance: false,
-  markOldUnreadRead: false,
+  returnToLastConversation: true,
 };
 
 let bmSettings = { ...DEFAULT_BM_SETTINGS };
@@ -725,9 +734,6 @@ function updateBetterMessagesSetting(key, value) {
   );
   syncSettingsToggleStates();
   syncConversationFilter();
-  if (bmSettings.markOldUnreadRead) {
-    markOldUnpinnedConversationsRead();
-  }
 }
 
 window.addEventListener('message', (event) => {
@@ -738,9 +744,6 @@ window.addEventListener('message', (event) => {
   saveSettingsCache();
   syncSettingsToggleStates();
   syncConversationFilter();
-  if (bmSettings.markOldUnreadRead) {
-    markOldUnpinnedConversationsRead();
-  }
 });
 
 // Request authoritative settings from bridge.js (chrome.storage.local) on startup
@@ -755,141 +758,6 @@ function isPhoneOnlyConversation(itemEl) {
   );
 }
 
-const attemptedMarkReadIds = new Set();
-let markReadQueueRunning = false;
-
-function getConversationKey(itemEl) {
-  const link = itemEl.querySelector('a.list-item');
-  const href = link?.getAttribute('href');
-  if (href) return href;
-  const comp = getConvListItemComponent(itemEl);
-  return comp?.Ha?.id ? String(comp.Ha.id) : null;
-}
-
-function isOverlayMenuOrDialogOpen() {
-  return Boolean(
-    document.querySelector(
-      '.cdk-overlay-pane .mat-mdc-menu-panel, .cdk-overlay-pane .mat-menu-panel, .cdk-overlay-pane [role="menu"], mat-dialog-container'
-    )
-  );
-}
-
-function findMarkAsReadMenuItem() {
-  const overlays = document.querySelectorAll('.cdk-overlay-pane, [role="menu"]');
-  for (const container of overlays) {
-    const items = container.querySelectorAll(
-      '[data-e2e-conversation-action-mark-as-read], [data-e2e-mark-as-read], button, a, [role="menuitem"], [mat-menu-item]'
-    );
-    for (const item of items) {
-      if (
-        item.hasAttribute('data-e2e-conversation-action-mark-as-read') ||
-        item.hasAttribute('data-e2e-mark-as-read') ||
-        /^mark\s+as\s+read$/i.test(getMenuItemLabel(item))
-      ) {
-        return item;
-      }
-    }
-  }
-  return null;
-}
-
-function dismissOpenOverlayMenu() {
-  const backdrop = document.querySelector('.cdk-overlay-backdrop');
-  if (backdrop) {
-    backdrop.click();
-    return;
-  }
-  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-}
-
-function markConversationItemAsRead(itemEl) {
-  return new Promise((resolve) => {
-    const menuBtn = itemEl.querySelector(
-      'button[data-e2e-conversation-menu-button], .list-item-menu button, button.menu-trigger, button[aria-label*="More" i], button[aria-label*="options" i]'
-    );
-    if (!menuBtn) {
-      resolve(false);
-      return;
-    }
-
-    menuBtn.click();
-
-    let attempts = 0;
-    const poll = () => {
-      attempts++;
-      const markReadItem = findMarkAsReadMenuItem();
-      if (markReadItem) {
-        markReadItem.click();
-        setTimeout(() => resolve(true), 200);
-        return;
-      }
-      if (attempts >= 12) {
-        dismissOpenOverlayMenu();
-        setTimeout(() => resolve(false), 150);
-        return;
-      }
-      setTimeout(poll, 30);
-    };
-    requestAnimationFrame(poll);
-  });
-}
-
-function isUserTyping() {
-  const el = document.activeElement;
-  if (!el || !(el instanceof HTMLElement)) return false;
-  const tag = el.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA') return true;
-  if (el.isContentEditable) return true;
-  return Boolean(el.closest('[contenteditable="true"], [role="textbox"]'));
-}
-
-async function markOldUnpinnedConversationsRead() {
-  if (!bmSettings.markOldUnreadRead || markReadQueueRunning) return;
-  if (/\/(archived|spam|settings)(\/|$)/i.test(location.pathname)) return;
-  if (isOverlayMenuOrDialogOpen() || isUserTyping()) return;
-
-  const items = Array.from(document.querySelectorAll('mws-conversation-list-item'));
-  const targets = items.filter((item) => {
-    if (isConversationPinned(item)) return false;
-    if (!isConversationUnread(item)) return false;
-    if (isConversationActiveWithinLastDay(item)) return false;
-    const key = getConversationKey(item);
-    if (!key || attemptedMarkReadIds.has(key)) return false;
-    return true;
-  });
-
-  if (targets.length === 0) return;
-
-  const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  markReadQueueRunning = true;
-  document.documentElement.classList.add('bettermessages-silent-menu');
-  try {
-    for (const item of targets) {
-      if (!bmSettings.markOldUnreadRead || isUserTyping()) break;
-      if (!item.isConnected || !isConversationUnread(item)) continue;
-      const key = getConversationKey(item);
-      if (!key || attemptedMarkReadIds.has(key)) continue;
-      attemptedMarkReadIds.add(key);
-      await markConversationItemAsRead(item);
-    }
-  } finally {
-    document.documentElement.classList.remove('bettermessages-silent-menu');
-    markReadQueueRunning = false;
-    if (
-      prevFocus &&
-      prevFocus.isConnected &&
-      document.activeElement !== prevFocus &&
-      (!document.activeElement ||
-        document.activeElement === document.body ||
-        document.activeElement.closest('.cdk-overlay-container'))
-    ) {
-      try {
-        prevFocus.focus({ preventScroll: true });
-      } catch (_) {}
-    }
-  }
-}
-
 const BM_SETTING_ITEMS = [
   {
     key: 'hidePhoneOnly',
@@ -902,8 +770,8 @@ const BM_SETTING_ITEMS = [
     subtitle: "Bring window where it's open to the front instead",
   },
   {
-    key: 'markOldUnreadRead',
-    label: 'Mark unpinned conversations read after 1 day',
+    key: 'returnToLastConversation',
+    label: 'Return to last conversation when opening',
     subtitle: '',
   },
 ];
@@ -1344,7 +1212,6 @@ function handleDomMutations() {
   syncConversationRailTooltips();
   syncConversationFilter();
   syncBetterMessagesSettingsSection();
-  markOldUnpinnedConversationsRead();
   expandMessageActionMenus();
   watchForVerificationCodes();
   hideUnpairMenuItem();
