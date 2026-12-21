@@ -91,6 +91,12 @@ if (isInBetterMessages) {
       loadAndPushParticipation();
     } else if (data.type === 'request-business-overrides') {
       loadAndPushBusinessOverrides();
+    } else if (data.type === 'update-last-conv') {
+      if (typeof data.href === 'string' && data.href) {
+        chrome.storage.local.set({ lastConversationHref: data.href });
+      } else {
+        chrome.storage.local.remove('lastConversationHref');
+      }
     } else if (data.type === 'report-business' && data.number) {
       chrome.runtime.sendMessage({
         type: 'report-business',

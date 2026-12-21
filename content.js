@@ -76,6 +76,7 @@ function saveActiveConversation(slug) {
   try {
     localStorage.setItem(LAST_CONV_STORAGE_KEY, JSON.stringify(data));
   } catch (_) {}
+  window.postMessage({ source: 'bettermessages', type: 'update-last-conv', href }, '*');
 }
 
 function findMatchingConversationLink(target) {
@@ -144,6 +145,14 @@ function trackAndRestoreConversation() {
   const link = findMatchingConversationLink(pendingRestore);
   if (!link) return;
 
+  // If the remembered conversation is pinned, open it immediately with no delay
+  const itemEl = link.closest('mws-conversation-list-item');
+  if (itemEl && isConversationPinned(itemEl)) {
+    pendingRestore = null;
+    link.click();
+    return;
+  }
+
   restoreTimer = setTimeout(() => {
     restoreTimer = null;
     if (!pendingRestore || isBlockingDialogOpen()) return;
@@ -152,7 +161,7 @@ function trackAndRestoreConversation() {
     if (targetLink) {
       targetLink.click();
     }
-  }, 150);
+  }, 50);
 }
 
 function decorateStartChatIcon(btn) {
@@ -221,6 +230,7 @@ function clearRememberedConversation() {
   try {
     localStorage.removeItem(LAST_CONV_STORAGE_KEY);
   } catch (_) {}
+  window.postMessage({ source: 'bettermessages', type: 'update-last-conv', href: null }, '*');
 }
 
 function findOriginalBackButton() {
@@ -981,7 +991,7 @@ function syncBetterMessagesSettingsSection() {
 }
 
 // ==========================================================================
-// Filter Unpinned Conversations ("All" / "Active" / "Contacts" / "My Turn" / "Their Turn" / "Groups" / "Business")
+// Filter Unpinned Conversations ("All" / "Active" / "Contacts" / "My Turn" / "Their Turn" / "Groups" / "Business" / "Links")
 // ==========================================================================
 
 const CONV_FILTER_STORAGE_KEY = 'bettermessages_conv_filter';
@@ -993,6 +1003,7 @@ const VALID_CONV_FILTERS = new Set([
   'their_turn',
   'groups',
   'business',
+  'links',
 ]);
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const THIRTY_DAYS = 30;
@@ -1577,6 +1588,17 @@ function syncComposeAcknowledgeButton() {
   }
 }
 
+const SNIPPET_URL_RE =
+  /(?:\bhttps?:\/\/|\bwww\.)[^\s]+|\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.(?:com|org|net|edu|gov|io|ai|co|me|app|dev|tv|gg|ly|be|us|uk|ca|info|biz|xyz|link|page|site|shop|store|news|live|tech|cloud)\b(?:\/[^\s]*)?/i;
+
+function isConversationUnreadWithLink(itemEl) {
+  if (!isConversationUnread(itemEl)) return false;
+  if (!isConversationWithinDays(itemEl, THIRTY_DAYS)) return false;
+  const snippetEl = itemEl.querySelector('mws-conversation-snippet, .snippet-text');
+  const text = (snippetEl?.textContent || '').replace(/\s+/g, ' ').trim();
+  return SNIPPET_URL_RE.test(text);
+}
+
 function isConversationGroup(itemEl) {
   if (itemEl.querySelectorAll('mws-conversation-avatar mws-avatar').length > 1) {
     return true;
@@ -1665,6 +1687,7 @@ function getOrCreateConvFilterBar() {
     { value: 'their_turn', label: 'Their Turn' },
     { value: 'groups', label: 'Groups' },
     { value: 'business', label: 'Business' },
+    { value: 'links', label: 'Links' },
   ];
   filterOptions.forEach(({ value, label }) => {
     const opt = document.createElement('option');
@@ -1818,6 +1841,7 @@ function isOldestUnpinnedPastDays(items, days) {
 
 function needsMoreFilteredItems(items, allowWhenScrolledToBottom = false) {
   if (convFilterMode === 'all') return false;
+  if (restoreTimer) return false;
   if (/\/(archived|spam|settings)(\/|$)/i.test(location.pathname)) return false;
   if (items.length === 0) return false;
   if (backfillExhaustedAtCount !== null && items.length <= backfillExhaustedAtCount) {
@@ -1840,7 +1864,8 @@ function needsMoreFilteredItems(items, allowWhenScrolledToBottom = false) {
       convFilterMode === 'my_turn' ||
       convFilterMode === 'their_turn' ||
       convFilterMode === 'groups' ||
-      convFilterMode === 'business') &&
+      convFilterMode === 'business' ||
+      convFilterMode === 'links') &&
     isOldestUnpinnedPastDays(items, THIRTY_DAYS)
   ) {
     return false;
@@ -1998,6 +2023,8 @@ function syncConversationFilter() {
         shouldHide = !isConversationGroup(item) || !isConversationWithinDays(item, THIRTY_DAYS);
       } else if (convFilterMode === 'business') {
         shouldHide = !isShortCodeOrBusiness(item) || !isConversationWithinDays(item, THIRTY_DAYS);
+      } else if (convFilterMode === 'links') {
+        shouldHide = !isConversationUnreadWithLink(item);
       }
     }
 
@@ -2282,8 +2309,65 @@ function syncAutoAdvanceAfterRemoval() {
   autoAdvanceTimer = setTimeout(pollRemoval, 20);
 }
 
+const initialDeepLinkMatch = location.pathname.match(
+  /\/conversations\/(?!new$|archived$|spam$)([^/?#]+)$/i
+);
+let deepLinkCheckTimer = null;
+let deepLinkChecked = !initialDeepLinkMatch;
+
+function checkMissingDeepLinkedConversation() {
+  if (deepLinkChecked) return;
+  const match = location.pathname.match(/\/conversations\/(?!new$|archived$|spam$)([^/?#]+)$/i);
+  if (!match) {
+    deepLinkChecked = true;
+    if (deepLinkCheckTimer) {
+      clearTimeout(deepLinkCheckTimer);
+      deepLinkCheckTimer = null;
+    }
+    return;
+  }
+
+  // If the conversation UI actually loaded, deep-link succeeded
+  if (document.querySelector('mws-messages-list, mws-message-compose, mw-conversation-header')) {
+    deepLinkChecked = true;
+    if (deepLinkCheckTimer) {
+      clearTimeout(deepLinkCheckTimer);
+      deepLinkCheckTimer = null;
+    }
+    return;
+  }
+
+  // Only start the missing-chat grace timer once the conversation list has loaded and no dialog is blocking
+  if (
+    isBlockingDialogOpen() ||
+    !document.querySelector('mw-main-nav mws-conversation-list-item')
+  ) {
+    return;
+  }
+
+  if (!deepLinkCheckTimer) {
+    deepLinkCheckTimer = setTimeout(() => {
+      deepLinkCheckTimer = null;
+      if (deepLinkChecked || isBlockingDialogOpen()) return;
+      deepLinkChecked = true;
+      if (document.querySelector('mws-messages-list, mws-message-compose, mw-conversation-header')) {
+        return;
+      }
+      // Deep-linked conversation no longer exists: clear it and show the conversation list
+      clearRememberedConversation();
+      const origBack = findOriginalBackButton();
+      if (origBack) {
+        origBack.click();
+      } else {
+        location.replace('/web/conversations');
+      }
+    }, 3500);
+  }
+}
+
 function handleDomMutations() {
   checkPairingRequired();
+  checkMissingDeepLinkedConversation();
   trackAndRestoreConversation();
   relocateStartChatButton();
   syncHeaderBackButton();

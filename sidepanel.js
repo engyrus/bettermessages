@@ -1,4 +1,24 @@
-const MESSAGES_URL = 'https://messages.google.com/web/';
+const MESSAGES_ORIGIN = 'https://messages.google.com';
+const MESSAGES_URL = `${MESSAGES_ORIGIN}/web/`;
+const VALID_CONV_HREF_RE = /^\/web\/(?:u\/\d+\/)?conversations\/(?!new$|archived$|spam$)[^/?#]+$/i;
+
+async function getInitialMessagesUrl() {
+  try {
+    const { userSettings, lastConversationHref } = await chrome.storage.local.get([
+      'userSettings',
+      'lastConversationHref',
+    ]);
+    const shouldRestore = userSettings?.returnToLastConversation !== false;
+    if (
+      shouldRestore &&
+      typeof lastConversationHref === 'string' &&
+      VALID_CONV_HREF_RE.test(lastConversationHref)
+    ) {
+      return `${MESSAGES_ORIGIN}${lastConversationHref}`;
+    }
+  } catch (_) {}
+  return MESSAGES_URL;
+}
 
 const frame = document.getElementById('messages-frame');
 const pairingView = document.getElementById('pairing-view');
@@ -41,11 +61,11 @@ function showPairingPrompt() {
   startKeepAlive();
 }
 
-function loadMessagesInSidebar() {
+async function loadMessagesInSidebar() {
   stopKeepAlive();
   pairingView.hidden = true;
   frame.hidden = false;
-  frame.src = MESSAGES_URL;
+  frame.src = await getInitialMessagesUrl();
 }
 
 openTabBtn.addEventListener('click', () => {
@@ -65,10 +85,11 @@ chrome.runtime.onMessage.addListener((msg) => {
   }
 });
 
-// If a pairing tab is already in progress when the side panel opens, show the prompt
+// Check if a pairing tab is already in progress; otherwise load Messages (deep-linking last chat if enabled)
 chrome.runtime.sendMessage({ type: 'get-pairing-state' }, (resp) => {
-  if (chrome.runtime.lastError) return;
-  if (resp?.pairingActive) {
+  if (!chrome.runtime.lastError && resp?.pairingActive) {
     showPairingPrompt();
+  } else {
+    loadMessagesInSidebar();
   }
 });
