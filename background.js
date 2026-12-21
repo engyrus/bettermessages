@@ -84,9 +84,21 @@ async function ensureOffscreenDocument() {
 
 const MESSAGES_URL = 'https://messages.google.com/web/';
 const AUTO_PAIR_COOLDOWN_MS = 15000;
+const AUTH_URL_RE = /^https:\/\/(accounts\.google\.com\/|messages\.google\.com\/web\/(?:u\/\d+\/)?(?:authentication|welcome)(?:[/?#]|$))/i;
+const CONVERSATIONS_URL_RE = /^https:\/\/messages\.google\.com\/web\/(?:u\/\d+\/)?conversations(?:[/?#]|$)/i;
 
 let pairingTabId = null;
+let pairingTabSawAuth = false;
 let lastAutoPairCompletedAt = 0;
+
+function completePairingTab(tabId) {
+  if (tabId === null || tabId !== pairingTabId) return;
+  pairingTabId = null;
+  pairingTabSawAuth = false;
+  lastAutoPairCompletedAt = Date.now();
+  chrome.tabs.remove(tabId).catch(() => {});
+  notifySidePanel({ type: 'pairing-complete' });
+}
 
 async function openOrFocusPairingTab() {
   if (pairingTabId !== null) {
@@ -95,8 +107,10 @@ async function openOrFocusPairingTab() {
       return;
     } catch (_) {
       pairingTabId = null;
+      pairingTabSawAuth = false;
     }
   }
+  pairingTabSawAuth = false;
   const tab = await chrome.tabs.create({ url: MESSAGES_URL, active: true });
   pairingTabId = tab.id ?? null;
 }
@@ -108,6 +122,18 @@ function notifySidePanel(message) {
 chrome.tabs.onRemoved.addListener((tabId) => {
   if (tabId === pairingTabId) {
     pairingTabId = null;
+    pairingTabSawAuth = false;
+  }
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (tabId !== pairingTabId || !changeInfo.url) return;
+  if (AUTH_URL_RE.test(changeInfo.url)) {
+    pairingTabSawAuth = true;
+    return;
+  }
+  if (pairingTabSawAuth && CONVERSATIONS_URL_RE.test(changeInfo.url)) {
+    completePairingTab(tabId);
   }
 });
 
@@ -152,6 +178,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg?.type === 'cancel-pairing') {
     pairingTabId = null;
+    pairingTabSawAuth = false;
     return;
   }
 
@@ -167,11 +194,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg?.type === 'pairing-complete') {
     if (!sender.tab?.id || sender.tab.id !== pairingTabId) return;
-    const completedTabId = pairingTabId;
-    pairingTabId = null;
-    lastAutoPairCompletedAt = Date.now();
-    chrome.tabs.remove(completedTabId).catch(() => {});
-    notifySidePanel({ type: 'pairing-complete' });
+    completePairingTab(sender.tab.id);
   }
 });
 

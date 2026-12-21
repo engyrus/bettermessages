@@ -58,7 +58,6 @@ if (isInBetterMessages) {
   chrome.runtime.sendMessage({ type: 'is-pairing-tab' }, (resp) => {
     if (chrome.runtime.lastError || !resp?.isPairingTab) return;
 
-    let completeTimer = null;
     let notified = false;
 
     function isPairedViewReady() {
@@ -70,23 +69,10 @@ if (isInBetterMessages) {
     }
 
     function checkPairingComplete() {
-      if (notified) return;
-      if (isPairedViewReady()) {
-        if (!completeTimer) {
-          // Give Google Messages a moment to finish persisting pairing cookies/storage
-          completeTimer = setTimeout(() => {
-            completeTimer = null;
-            if (!notified && isPairedViewReady()) {
-              notified = true;
-              observer.disconnect();
-              chrome.runtime.sendMessage({ type: 'pairing-complete' });
-            }
-          }, 1500);
-        }
-      } else if (completeTimer) {
-        clearTimeout(completeTimer);
-        completeTimer = null;
-      }
+      if (notified || !isPairedViewReady()) return;
+      notified = true;
+      observer.disconnect();
+      chrome.runtime.sendMessage({ type: 'pairing-complete' });
     }
 
     const observer = new MutationObserver(checkPairingComplete);
