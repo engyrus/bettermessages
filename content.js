@@ -671,11 +671,11 @@ function checkPairingRequired() {
 }
 
 function getMenuItemLabel(item) {
-  const labelEl = item.querySelector('.mdc-list-item__primary-text, .mat-mdc-menu-item-text');
-  if (labelEl) return (labelEl.textContent || '').trim();
-  const clone = item.cloneNode(true);
+  const source =
+    item.querySelector('.mdc-list-item__primary-text, .mat-mdc-menu-item-text') || item;
+  const clone = source.cloneNode(true);
   clone.querySelectorAll('mat-icon, mws-icon, svg').forEach((el) => el.remove());
-  return (clone.textContent || '').trim();
+  return (clone.textContent || '').replace(/\s+/g, ' ').trim();
 }
 
 function hideUnpairMenuItem() {
@@ -1276,6 +1276,119 @@ function syncConversationFilter() {
   }
 }
 
+function getSelectedConversationItem() {
+  const selectedLink = document.querySelector(
+    'mw-main-nav mws-conversation-list-item a.list-item.selected, mw-main-nav mws-conversation-list-item a.list-item[aria-selected="true"]'
+  );
+  return selectedLink?.closest('mws-conversation-list-item') || null;
+}
+
+function triggerRowMenuActionForActiveConversation(matcher) {
+  const itemEl = getSelectedConversationItem();
+  const rowMenuBtn = itemEl?.querySelector(
+    'mws-conversation-list-item-menu button, button[data-e2e-conversation-list-item-menu], .list-item-menu button'
+  );
+  if (!rowMenuBtn) return;
+
+  // Let the current header menu close first, then silently relay through the row menu
+  setTimeout(() => {
+    document.documentElement.classList.add('bettermessages-silent-menu');
+    rowMenuBtn.click();
+
+    let attempts = 0;
+    const poll = () => {
+      attempts++;
+      const overlays = document.querySelectorAll('.cdk-overlay-pane, [role="menu"]');
+      for (const container of overlays) {
+        const items = container.querySelectorAll('button, a, [role="menuitem"], [mat-menu-item]');
+        for (const item of items) {
+          if (item.classList.contains('bettermessages-injected-menu-item')) continue;
+          const label = getMenuItemLabel(item);
+          if (matcher(item, label)) {
+            item.click();
+            // Keep silent-menu briefly while the menu panel finishes closing
+            setTimeout(() => {
+              document.documentElement.classList.remove('bettermessages-silent-menu');
+            }, 120);
+            return;
+          }
+        }
+      }
+      if (attempts >= 15) {
+        const backdrop = document.querySelector('.cdk-overlay-backdrop');
+        if (backdrop) backdrop.click();
+        document.documentElement.classList.remove('bettermessages-silent-menu');
+        return;
+      }
+      setTimeout(poll, 30);
+    };
+    requestAnimationFrame(poll);
+  }, 60);
+}
+
+function createInjectedMenuItem(text, onClick) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.setAttribute('role', 'menuitem');
+  btn.className = 'mat-mdc-menu-item mat-focus-indicator mdc-list-item bettermessages-injected-menu-item';
+
+  const labelSpan = document.createElement('span');
+  labelSpan.className = 'mat-mdc-menu-item-text mdc-list-item__primary-text';
+  labelSpan.textContent = text;
+  btn.appendChild(labelSpan);
+
+  btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const backdrop = document.querySelector('.cdk-overlay-backdrop');
+    if (backdrop) backdrop.click();
+    onClick();
+  });
+
+  return btn;
+}
+
+function injectConversationHeaderMenuItems() {
+  if (!isInConversationView()) return;
+
+  const selectedItem = getSelectedConversationItem();
+  if (!selectedItem) return;
+
+  const menuContents = document.querySelectorAll('.mat-mdc-menu-content, .mat-menu-content');
+  menuContents.forEach((content) => {
+    if (content.querySelector('.bettermessages-injected-menu-item')) return;
+
+    const items = Array.from(content.querySelectorAll('button, a, [role="menuitem"], [mat-menu-item]'));
+    if (items.length === 0) return;
+
+    const labels = items.map((el) => getMenuItemLabel(el));
+    // Only inject into the in-conversation header menu (identified by "Details" / "People & options")
+    const isHeaderMenu = labels.some((l) => /^(details|people\s*(&|and)\s*options)$/i.test(l));
+    if (!isHeaderMenu) return;
+
+    const archiveItem = items.find((el) => /^archive$/i.test(getMenuItemLabel(el)));
+    const deleteItem = items.find((el) => /^(delete|move\s+to\s+trash)$/i.test(getMenuItemLabel(el)));
+
+    // Block & report spam (placed directly under Archive if present)
+    if (!labels.some((l) => /block\s*(&|and)\s*report\s*spam|report\s*spam/i.test(l))) {
+      const spamBtn = createInjectedMenuItem('Block & report spam', () => {
+        triggerRowMenuActionForActiveConversation(
+          (item, label) =>
+            item.hasAttribute('data-e2e-conversation-action-block') ||
+            /block\s*(&|and)\s*report\s*spam|report\s*spam/i.test(label)
+        );
+      });
+      if (archiveItem && archiveItem.parentElement === content) {
+        content.insertBefore(spamBtn, archiveItem.nextSibling);
+      } else if (deleteItem && deleteItem.parentElement === content) {
+        content.insertBefore(spamBtn, deleteItem);
+      } else {
+        content.appendChild(spamBtn);
+      }
+    }
+  });
+}
+
 function handleDomMutations() {
   checkPairingRequired();
   trackAndRestoreConversation();
@@ -1288,6 +1401,7 @@ function handleDomMutations() {
   expandMessageActionMenus();
   watchForVerificationCodes();
   hideUnpairMenuItem();
+  injectConversationHeaderMenuItems();
 }
 
 const observer = new MutationObserver(handleDomMutations);
