@@ -628,12 +628,25 @@ mws-conversation-list-item.bettermessages-conv-hidden,
 }
 
 /* Hide bottom infinite-scroll spinner when Active/Contacts filter is hiding older conversations */
-&.bettermessages-filtered mws-conversations-list:has(mws-conversation-list-item) mat-spinner,
-&.bettermessages-filtered mws-conversations-list:has(mws-conversation-list-item) mat-progress-spinner,
-&.bettermessages-filtered mws-conversations-list:has(mws-conversation-list-item) .loading-spinner,
-&.bettermessages-filtered mws-conversations-list:has(mws-conversation-list-item) .spinner-container,
-&.bettermessages-filtered mws-conversations-list:has(mws-conversation-list-item) mws-loading-spinner {
+&.bettermessages-filtered:not(.bettermessages-backfilling) mws-conversations-list:has(mws-conversation-list-item) mat-spinner,
+&.bettermessages-filtered:not(.bettermessages-backfilling) mws-conversations-list:has(mws-conversation-list-item) mat-progress-spinner,
+&.bettermessages-filtered:not(.bettermessages-backfilling) mws-conversations-list:has(mws-conversation-list-item) .loading-spinner,
+&.bettermessages-filtered:not(.bettermessages-backfilling) mws-conversations-list:has(mws-conversation-list-item) .spinner-container,
+&.bettermessages-filtered:not(.bettermessages-backfilling) mws-conversations-list:has(mws-conversation-list-item) mws-loading-spinner {
   display: none !important;
+}
+
+/* During automatic filtered backfill, keep the sentinel intersecting invisibly so Google Messages loads the next page without showing a spinner */
+&.bettermessages-filtered.bettermessages-backfilling mws-conversations-list:has(mws-conversation-list-item) mat-spinner,
+&.bettermessages-filtered.bettermessages-backfilling mws-conversations-list:has(mws-conversation-list-item) mat-progress-spinner,
+&.bettermessages-filtered.bettermessages-backfilling mws-conversations-list:has(mws-conversation-list-item) .loading-spinner,
+&.bettermessages-filtered.bettermessages-backfilling mws-conversations-list:has(mws-conversation-list-item) .spinner-container,
+&.bettermessages-filtered.bettermessages-backfilling mws-conversations-list:has(mws-conversation-list-item) mws-loading-spinner {
+  opacity: 0 !important;
+  height: 1px !important;
+  min-height: 1px !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
 }
 
 #bettermessages-pinned-header-bar {

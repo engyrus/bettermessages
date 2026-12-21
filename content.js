@@ -745,6 +745,9 @@ function updateBetterMessagesSetting(key, value) {
     { source: 'bettermessages', type: 'update-settings', patch: { [key]: normalized } },
     '*'
   );
+  if (key === 'activeWindow' || key === 'hidePhoneOnly') {
+    resetBackfillState();
+  }
   syncSettingsToggleStates();
   syncConversationFilter();
 }
@@ -1250,6 +1253,7 @@ function getOrCreateConvFilterBar() {
     try {
       localStorage.setItem(CONV_FILTER_STORAGE_KEY, convFilterMode);
     } catch (_) {}
+    resetBackfillState();
     syncConversationFilter();
   });
 
@@ -1325,6 +1329,170 @@ function syncFullScreenDialogs() {
   });
 }
 
+const BACKFILL_SPINNER_SELECTOR =
+  'mw-main-nav mws-conversations-list mat-spinner, mw-main-nav mws-conversations-list mat-progress-spinner, mw-main-nav mws-conversations-list .loading-spinner, mw-main-nav mws-conversations-list .spinner-container, mw-main-nav mws-conversations-list mws-loading-spinner';
+const MAX_BACKFILL_STEPS = 15;
+
+let backfillActive = false;
+let backfillSteps = 0;
+let backfillLastCount = 0;
+let backfillExhaustedAtCount = null;
+let backfillCheckTimer = null;
+let backfillStallTimer = null;
+
+function stopBackfill(markExhausted = false, itemCount = null) {
+  backfillActive = false;
+  backfillSteps = 0;
+  if (backfillCheckTimer) {
+    clearTimeout(backfillCheckTimer);
+    backfillCheckTimer = null;
+  }
+  if (backfillStallTimer) {
+    clearTimeout(backfillStallTimer);
+    backfillStallTimer = null;
+  }
+  if (markExhausted && typeof itemCount === 'number') {
+    backfillExhaustedAtCount = itemCount;
+  }
+  document.documentElement.classList.remove('bettermessages-backfilling');
+}
+
+function resetBackfillState() {
+  backfillExhaustedAtCount = null;
+  stopBackfill(false);
+}
+
+function isNearBottomOfList(listEl) {
+  return listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 100;
+}
+
+function oldestUnpinnedStillInActiveWindow(items) {
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (!isConversationPinned(items[i])) {
+      return isConversationActiveWithinWindow(items[i]);
+    }
+  }
+  return true;
+}
+
+function needsMoreFilteredItems(items, allowWhenScrolledToBottom = false) {
+  if (convFilterMode !== 'active' && convFilterMode !== 'contacts') return false;
+  if (/\/(archived|spam|settings)(\/|$)/i.test(location.pathname)) return false;
+  if (items.length === 0) return false;
+  if (backfillExhaustedAtCount !== null && items.length <= backfillExhaustedAtCount) {
+    return false;
+  }
+
+  const listEl = document.querySelector(
+    'mw-main-nav .conversation-list, mw-main-nav mws-conversations-list'
+  );
+  if (!listEl || listEl.clientHeight === 0) return false;
+
+  // In Active mode, stop as soon as the oldest loaded unpinned chat is outside our timeframe
+  if (convFilterMode === 'active' && !oldestUnpinnedStillInActiveWindow(items)) {
+    return false;
+  }
+
+  // Stop as soon as the visible conversation list/rail is filled (unless the user scrolled to the bottom)
+  if (listEl.scrollHeight > listEl.clientHeight + 8) {
+    if (!allowWhenScrolledToBottom || !isNearBottomOfList(listEl)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function triggerBackfillStep(items) {
+  const listEl = document.querySelector(
+    'mw-main-nav .conversation-list, mw-main-nav mws-conversations-list'
+  );
+  if (!listEl) {
+    stopBackfill(false);
+    return;
+  }
+
+  backfillActive = true;
+  backfillLastCount = items.length;
+  backfillSteps++;
+  document.documentElement.classList.add('bettermessages-backfilling');
+
+  // Nudge scroll/observer without visibly jumping when the list isn't full yet
+  listEl.scrollTop = listEl.scrollHeight;
+  listEl.dispatchEvent(new Event('scroll', { bubbles: true }));
+
+  if (backfillCheckTimer) clearTimeout(backfillCheckTimer);
+  if (backfillStallTimer) clearTimeout(backfillStallTimer);
+
+  // If no spinner is present after a short beat and no new items arrived, we've hit end of history
+  backfillCheckTimer = setTimeout(() => {
+    backfillCheckTimer = null;
+    if (!backfillActive) return;
+    const currentItems = Array.from(
+      document.querySelectorAll('mw-main-nav mws-conversation-list-item')
+    );
+    if (currentItems.length > backfillLastCount) {
+      maybeBackfillFilteredList(currentItems);
+      return;
+    }
+    if (!document.querySelector(BACKFILL_SPINNER_SELECTOR)) {
+      stopBackfill(true, currentItems.length);
+    }
+  }, 600);
+
+  // Safety valve in case the phone is offline or a fetch stalls
+  backfillStallTimer = setTimeout(() => {
+    backfillStallTimer = null;
+    if (!backfillActive) return;
+    const currentItems = Array.from(
+      document.querySelectorAll('mw-main-nav mws-conversation-list-item')
+    );
+    if (currentItems.length > backfillLastCount) {
+      maybeBackfillFilteredList(currentItems);
+    } else {
+      stopBackfill(true, currentItems.length);
+    }
+  }, 3500);
+}
+
+function maybeBackfillFilteredList(items, allowWhenScrolledToBottom = false) {
+  if (!needsMoreFilteredItems(items, allowWhenScrolledToBottom)) {
+    if (backfillActive) stopBackfill(false);
+    return;
+  }
+
+  if (backfillActive) {
+    // Only advance to the next step once new items actually arrived
+    if (items.length <= backfillLastCount) return;
+    if (backfillSteps >= MAX_BACKFILL_STEPS) {
+      stopBackfill(true, items.length);
+      return;
+    }
+  }
+
+  triggerBackfillStep(items);
+}
+
+// Restart backfill when the user scrolls near the bottom of a filtered list
+document.addEventListener(
+  'scroll',
+  (e) => {
+    if (backfillActive) return;
+    if (convFilterMode !== 'active' && convFilterMode !== 'contacts') return;
+    const target = e.target instanceof Element ? e.target : null;
+    if (!target || !target.matches('mw-main-nav .conversation-list, mw-main-nav mws-conversations-list')) {
+      return;
+    }
+    if (!isNearBottomOfList(target)) return;
+    const items = Array.from(document.querySelectorAll('mw-main-nav mws-conversation-list-item'));
+    if (needsMoreFilteredItems(items, true)) {
+      backfillSteps = 0;
+      triggerBackfillStep(items);
+    }
+  },
+  true
+);
+
 function syncConversationFilter() {
   const isArchivedOrSpam = /\/(archived|spam)(\/|$)/i.test(location.pathname);
 
@@ -1398,6 +1566,8 @@ function syncConversationFilter() {
   } else if (bar.parentElement !== listParent || listParent.lastElementChild !== bar) {
     listParent.appendChild(bar);
   }
+
+  maybeBackfillFilteredList(items);
 }
 
 function getSelectedConversationItem() {
