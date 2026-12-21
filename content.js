@@ -632,6 +632,8 @@ function watchForVerificationCodes() {
       if (!unread) return;
     }
 
+    if (!bmSettings.copySecurityCodes) return;
+
     const code = extractVerificationCode(text);
     if (code) copyVerificationCode(code);
   });
@@ -709,6 +711,7 @@ const DEFAULT_BM_SETTINGS = {
   hidePhoneOnly: false,
   singleInstance: false,
   returnToLastConversation: true,
+  copySecurityCodes: true,
 };
 
 let bmSettings = { ...DEFAULT_BM_SETTINGS };
@@ -772,6 +775,11 @@ const BM_SETTING_ITEMS = [
   {
     key: 'returnToLastConversation',
     label: 'Return to last conversation when opening',
+    subtitle: '',
+  },
+  {
+    key: 'copySecurityCodes',
+    label: 'Copy security codes',
     subtitle: '',
   },
 ];

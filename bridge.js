@@ -10,6 +10,7 @@ if (isInBetterMessages) {
     hidePhoneOnly: false,
     singleInstance: false,
     returnToLastConversation: true,
+    copySecurityCodes: true,
   };
 
   function pushSettingsToMain(raw) {
