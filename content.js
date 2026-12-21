@@ -1140,6 +1140,38 @@ function getOrCreatePinnedHeaderBar() {
   return bar;
 }
 
+let isPointerDownInConvList = false;
+let pointerReleaseTimer = null;
+
+function releaseConvListPointerFreeze() {
+  if (!isPointerDownInConvList) return;
+  if (pointerReleaseTimer) clearTimeout(pointerReleaseTimer);
+  pointerReleaseTimer = setTimeout(() => {
+    pointerReleaseTimer = null;
+    isPointerDownInConvList = false;
+    syncConversationFilter();
+  }, 50);
+}
+
+document.addEventListener(
+  'pointerdown',
+  (e) => {
+    const target = e.target instanceof Element ? e.target : null;
+    if (target?.closest('mws-conversations-list')) {
+      isPointerDownInConvList = true;
+      if (pointerReleaseTimer) {
+        clearTimeout(pointerReleaseTimer);
+        pointerReleaseTimer = null;
+      }
+    }
+  },
+  true
+);
+
+window.addEventListener('pointerup', releaseConvListPointerFreeze, true);
+window.addEventListener('pointercancel', releaseConvListPointerFreeze, true);
+window.addEventListener('blur', releaseConvListPointerFreeze);
+
 function syncConversationFilter() {
   const items = Array.from(document.querySelectorAll('mws-conversation-list-item'));
   if (items.length === 0) return;
@@ -1179,6 +1211,12 @@ function syncConversationFilter() {
       } else if (convFilterMode === 'contacts') {
         shouldHide = !isConversationContact(item);
       }
+    }
+
+    // Don't hide a currently-visible item while the pointer is down in the list
+    // (prevents layout shift between pointerdown and click from swallowing clicks)
+    if (shouldHide && isPointerDownInConvList && !item.classList.contains('bettermessages-conv-hidden')) {
+      shouldHide = false;
     }
 
     item.classList.toggle('bettermessages-conv-hidden', shouldHide);
