@@ -390,6 +390,41 @@ body.dark-theme .main-container:not(.main-page) mw-main-nav mws-conversation-lis
   white-space: nowrap !important;
 }
 
+/* Keep the 56px rail locked during auto-advance after Archive/Spam/Delete so the full list never flashes */
+&.bettermessages-advancing .main-container mw-main-nav.main-nav {
+  width: 56px !important;
+  min-width: 56px !important;
+  max-width: 56px !important;
+  flex: 0 0 56px !important;
+  border-right: 1px solid rgba(128, 134, 139, 0.22) !important;
+  overflow: hidden !important;
+}
+
+&.bettermessages-advancing .main-container mw-main-nav .main-nav-header,
+&.bettermessages-advancing .main-container mw-main-nav mw-main-nav-toolbar,
+&.bettermessages-advancing .main-container mw-main-nav mws-conversation-list-item .text-content,
+&.bettermessages-advancing .main-container mw-main-nav mws-conversation-list-item .list-item-info,
+&.bettermessages-advancing .main-container mw-main-nav mws-conversation-list-item .list-item-menu {
+  display: none !important;
+}
+
+&.bettermessages-advancing .main-container mw-main-nav .conv-container {
+  padding: 6px 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  gap: 2px !important;
+}
+
+&.bettermessages-advancing .main-container mw-main-nav mws-conversation-list-item .list-item {
+  width: 48px !important;
+  height: 48px !important;
+  min-height: 48px !important;
+  padding: 0 !important;
+  margin: 0 auto !important;
+  justify-content: center !important;
+}
+
 /* ==========================================================================
    Hide Redundant Chat Heads & Reclaim Message Bubble Width
    ========================================================================== */
@@ -619,7 +654,7 @@ mws-message-actions .mat-mdc-button-touch-target {
 }
 
 /* ==========================================================================
-   Pinned / Unpinned Conversation Filter Dropdown ("All" / "Active" / "Contacts")
+   Pinned / Unpinned Conversation Filter Dropdown ("All" / "Active" / "Contacts" / "My Turn" / "Their Turn" / "Groups" / "Business")
    ========================================================================== */
 
 mws-conversation-list-item.bettermessages-conv-hidden,
@@ -728,9 +763,11 @@ body.dark-theme #bettermessages-conv-filter:focus-visible {
   box-sizing: border-box !important;
   width: 54px !important;
   max-width: 54px !important;
-  padding: 3px 2px !important;
-  font-size: 8.5px !important;
+  padding: 4px 2px !important;
+  font-family: "Roboto Condensed", "Arial Narrow", "Segoe UI", sans-serif !important;
+  font-size: 9.5px !important;
   line-height: 1.2 !important;
+  letter-spacing: -0.02em !important;
   text-align: center !important;
   border-radius: 6px !important;
 }
@@ -741,9 +778,12 @@ body.dark-theme #bettermessages-conv-filter:focus-visible {
   box-sizing: border-box !important;
   width: 54px !important;
   max-width: 54px !important;
-  padding: 3px 9px 3px 2px !important;
-  font-size: 8.5px !important;
+  padding: 4px 8px 4px 2px !important;
+  font-family: "Roboto Condensed", "Arial Narrow", "Segoe UI", sans-serif !important;
+  font-size: 9.5px !important;
   line-height: 1.2 !important;
+  letter-spacing: -0.02em !important;
+  word-spacing: -0.1em !important;
   text-align: center !important;
   text-align-last: center !important;
   border-radius: 6px !important;
@@ -766,6 +806,50 @@ body.dark-theme .main-container:not(.main-page) mw-main-nav #bettermessages-conv
 .bettermessages-injected-menu-item {
   width: 100% !important;
   text-align: left !important;
+}
+
+/* Acknowledge checkmark button on the far right of the reply-field icon row */
+mws-message-compose-picker-buttons:has(#bettermessages-ack-btn) {
+  display: flex !important;
+  align-items: center !important;
+  width: 100% !important;
+}
+
+#bettermessages-ack-btn {
+  margin-left: auto !important;
+  width: 36px !important;
+  height: 36px !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  color: #5f6368 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  flex-shrink: 0 !important;
+  transition: background-color 0.15s ease, color 0.15s ease !important;
+}
+
+#bettermessages-ack-btn:hover {
+  background-color: rgba(26, 115, 232, 0.12) !important;
+  color: #1a73e8 !important;
+}
+
+body.dark-theme #bettermessages-ack-btn {
+  color: #c4c7c5 !important;
+}
+
+body.dark-theme #bettermessages-ack-btn:hover {
+  background-color: rgba(138, 180, 248, 0.16) !important;
+  color: #8ab4f8 !important;
+}
+
+#bettermessages-ack-btn svg {
+  width: 20px !important;
+  height: 20px !important;
+  display: block !important;
 }
 
 /* ==========================================================================

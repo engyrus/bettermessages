@@ -12,6 +12,7 @@ if (isInBetterMessages) {
     returnToLastConversation: true,
     copySecurityCodes: true,
     activeWindow: 'yesterday',
+    showNewChatsInMyTurnOnce: false,
   };
 
   function pushSettingsToMain(raw) {
@@ -29,11 +30,32 @@ if (isInBetterMessages) {
     });
   }
 
+  const MAX_PARTICIPATION_ENTRIES = 200;
+
+  function pushParticipationToMain(raw) {
+    const map = raw && typeof raw === 'object' ? raw : {};
+    window.postMessage(
+      { source: 'bettermessages-bridge', type: 'participation-updated', map },
+      '*'
+    );
+  }
+
+  function loadAndPushParticipation() {
+    chrome.storage.sync.get('participationMap', (res) => {
+      if (chrome.runtime.lastError) return;
+      pushParticipationToMain(res?.participationMap);
+    });
+  }
+
   loadAndPushSettings();
+  loadAndPushParticipation();
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== 'local' || !changes.userSettings) return;
-    pushSettingsToMain(changes.userSettings.newValue);
+    if (areaName === 'local' && changes.userSettings) {
+      pushSettingsToMain(changes.userSettings.newValue);
+    } else if (areaName === 'sync' && changes.participationMap) {
+      pushParticipationToMain(changes.participationMap.newValue);
+    }
   });
 
   window.addEventListener('message', (event) => {
@@ -46,11 +68,32 @@ if (isInBetterMessages) {
       chrome.runtime.sendMessage({ type: 'pairing-required' });
     } else if (data.type === 'request-settings') {
       loadAndPushSettings();
+    } else if (data.type === 'request-participation') {
+      loadAndPushParticipation();
     } else if (data.type === 'update-settings' && data.patch && typeof data.patch === 'object') {
       chrome.storage.local.get('userSettings', (res) => {
         if (chrome.runtime.lastError) return;
         const merged = { ...DEFAULT_SETTINGS, ...(res?.userSettings || {}), ...data.patch };
         chrome.storage.local.set({ userSettings: merged });
+      });
+    } else if (data.type === 'update-participation' && data.patch && typeof data.patch === 'object') {
+      chrome.storage.sync.get('participationMap', (res) => {
+        if (chrome.runtime.lastError) return;
+        const next = { ...(res?.participationMap || {}) };
+        for (const [slug, status] of Object.entries(data.patch)) {
+          const isAck = typeof status === 'string' && status.startsWith('a:') && status.length <= 48;
+          if (status !== 'p' && status !== 'o' && status !== 's' && !isAck) continue;
+          // Refresh key order so most recently updated threads stay newest
+          delete next[slug];
+          next[slug] = status;
+        }
+        const keys = Object.keys(next);
+        if (keys.length > MAX_PARTICIPATION_ENTRIES) {
+          for (const oldKey of keys.slice(0, keys.length - MAX_PARTICIPATION_ENTRIES)) {
+            delete next[oldKey];
+          }
+        }
+        chrome.storage.sync.set({ participationMap: next });
       });
     }
   });
